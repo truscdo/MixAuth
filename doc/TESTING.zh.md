@@ -10,7 +10,7 @@
 | --- | --- | --- | --- | --- |
 | **① 单元测试** | `src/test/java/.../`（除 `gametest` 包） | 无（编译期引用 MC classpath，运行期不需要） | 版本无关，可跨版本编译运行 | 纯逻辑/无状态单元 |
 | **② GameTest** | `src/test/java/.../gametest/` | 完整 MC + NeoForge 运行时 | dev 单版本（1.21.1） | 服务器内事件总线与登录状态机集成 |
-| **③ 真实服务器登录链** | `src/integrationTest` + `run-login-it.bat` | 真实服务器 + 无头客户端（MCC） | 跨 4 版本 + mock（在线预检） | 完整登录链黑盒 E2E |
+| **③ 真实服务器登录链** | `src/integrationTest` + `run-login-it.bat` | 真实服务器 + MCProtocolLib 纯 Java 客户端 | 跨 7 版本 + mock（在线预检） | 完整登录链黑盒 E2E |
 
 ---
 
@@ -77,15 +77,15 @@ gradlew.bat runGameTestServer
 
 ## 4. 层③：真实服务器登录链
 
-用**真实服务器 + 真实无头客户端（MCC）**做黑盒 E2E，覆盖 GameTest 触达不到的联网分支与多版本适配，作为「登录链/适配器不崩」的守门。由 JUnit 5 驱动（独立源集 `src/integrationTest`），基类 `LoginChainITBase`（PER_CLASS）统一管理 mock、服务器与 MCC 子进程生命周期，逐场景做客户端/服务器双通道断言。
+用**真实服务器 + MCProtocolLib 纯 Java 无头客户端**做黑盒 E2E，覆盖 GameTest 触达不到的联网分支与多版本适配，作为「登录链/适配器不崩」的守门。由 JUnit 5 驱动（独立源集 `src/integrationTest`），基类 `LoginChainITBase`（PER_CLASS）统一管理 mock、服务器与客户端会话生命周期，逐场景做客户端/服务器双通道断言。
 
-- **离线注册/登录链**（`OfflineChainIT`，`@Tag offline`，4 次 MCC 连接按序执行）：mock 的 Mojang profile 预检固定返回 404，然后验证注册提示 → `/register` 自动登录 → 重进 `/login` → 正确密码放行 → 连续错误密码 → 达上限临时封禁断线 → 封禁中重进被拒。
-- **在线预检**（`OnlinePrefetchIT`，`@Tag online`，同类场景共享一次服务端）：本地 mock 覆盖 Mojang URL，验证 profile 查询返回 **429（限流）** / **畸形响应（解析失败）** 时的双通道表现；**在线加密握手**与 **hasJoined 500** 两场景暂 `@Disabled` 挂起（恢复条件见 `OnlineHandshakePendingIT` 源码注释）。
+- **离线注册/登录链**（`OfflineChainIT`，`@Tag offline`，4 次客户端连接按序执行）：mock 的 Mojang profile 预检固定返回 404，然后验证注册提示 → `/register` 自动登录 → 重进 `/login` → 正确密码放行 → 连续错误密码 → 达上限临时封禁断线 → 封禁中重进被拒。
+- **在线预检与在线握手**（`OnlinePrefetchIT` / `OnlineHandshakePendingIT`，`@Tag online`，同类场景共享一次服务端）：本地 mock 覆盖 Mojang / Yggdrasil URL，验证 profile 查询返回 **429（限流）** / **畸形响应（解析失败）** 时的双通道表现，以及正常在线加密握手入服和 **hasJoined 500** 断线行为。
 
 ### 真实服务器运行方式
 
 ```bat
-run-login-it.bat                          REM 默认两层全跑，全 6 版本（1.21.1/1.21.5/1.21.8/1.21.11/26.1.2/26.2）
+run-login-it.bat                          REM 默认两层全跑，全 7 版本（1.21.1/1.21.5/1.21.8/1.21.11/26.1.2/26.2/26.3）
 run-login-it.bat --online                 REM 仅在线预检
 run-login-it.bat --offline                REM 仅离线链
 run-login-it.bat 1.21.5                   REM 单版本
@@ -98,9 +98,9 @@ gradlew.bat integrationTest -Plct.layer=online -Pminecraft_version=1.21.5 ^
 
 ### 说明
 
-- **构建与生命周期分离**：Gradle 在每个版本开始时只执行一次 `prepareServerRun/classes/createServerLaunchScript`；JUnit `@BeforeAll` 起 mock + 服务器（devlaunch 直启，注入 mock URL 与 `-Dfml.modFolders`）→ 场景内 MCC 双通道断言 → `@AfterAll` RCON 停服，只有退出超时才采集 jstack 并兜底强杀；日志自动归档。
-- 默认端口：游戏 `25565` / RCON `25575` / mock `18080`（可用 `MCC_EXE`、`MCC_DIR`、`RCON_PW`、`JAVA_HOME` 等覆盖；测试子进程的 java/jcmd 由 `LctConfig` 从 `JAVA_HOME` 自动解析）。
-- **唯一外部依赖是 MCC 二进制**（`MCC_EXE`/`MCC_DIR`），缺失时整层 **skip 而非失败**。
+- **构建与生命周期分离**：Gradle 在每个版本开始时只执行一次 `prepareServerRun/classes/createServerLaunchScript`；JUnit `@BeforeAll` 起 mock + 服务器（devlaunch 直启，注入 mock URL 与 `-Dfml.modFolders`）→ 场景内 MCProtocolLib 客户端/服务器双通道断言 → `@AfterAll` RCON 停服，只有退出超时才采集 jstack 并兜底强杀；日志自动归档。
+- 默认端口：游戏 `25565` / RCON `25575` / mock `18080`（可用 `RCON_PW`、`JAVA_HOME` 等覆盖；测试子进程的 java/jcmd 由 `LctConfig` 从 `JAVA_HOME` 自动解析）。
+- **无外部客户端依赖**：客户端由 `org.geysermc.mcprotocollib:protocol` 在测试进程内直接驱动，不依赖外置二进制。
 - 报告：`build/reports/integrationTest/`（HTML）、`build/test-results/integrationTest/`（XML）；失败归档：`build/reports/integrationTest/artifacts/<场景>/`。
 - 统一入口为 `run-login-it.bat`（历史自研编排器已删除，git 可找回）。
 
@@ -116,9 +116,10 @@ gradlew.bat integrationTest -Plct.layer=online -Pminecraft_version=1.21.5 ^
 | 1.21.11 | `1.21.11` | `21.11.45` |
 | 26.1.2 | `26.1.2` | `26.1.2.71` |
 | 26.2 | `26.2` | `26.2.0.57` |
+| 26.3 | `26.3` | `26.3.0.6-beta` |
 
 > 26.1 起无需 Parchment（官方参数名可用），`-Pparchment_*` 传占位符 `-`；
-> 26.1.2/26.2 需 JDK 25，`run-login-it.bat` / `build-matrix.bat` 自动解析：
+> 26.1.2/26.2/26.3 需 JDK 25，`run-login-it.bat` / `build-matrix.bat` 自动解析：
 > `JDK25_HOME` 环境变量优先，其次 `JAVA_HOME`（须为 25），再自动探测常见安装位置。
 > 版本矩阵以根目录 `version-matrix.txt` 为单一数据源（`build-matrix.bat` / `run-login-it.bat` / `run-login-it.sh` / `LctConfig.java` 均从此读取）。
 

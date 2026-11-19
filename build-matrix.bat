@@ -5,26 +5,37 @@ cd /d "%~dp0"
 chcp 65001 >nul
 
 call :load-env
+set "ORIG_JAVA_HOME=%JAVA_HOME%"
 
 set "ONLY=%~1"
+set "MATCHED=0"
+set "EXIT_CODE=0"
 
 for /f "usebackq eol=# tokens=1-5 delims=|" %%a in ("%~dp0version-matrix.txt") do (
   call :build %%a %%b %%c %%d "%%e"
+  if errorlevel 1 (
+    set "EXIT_CODE=!errorlevel!"
+    goto :abort
+  )
+)
+if not "%ONLY%"=="" if "!MATCHED!"=="0" (
+  echo [ERROR] 未在 version-matrix.txt 中找到版本: %ONLY%
+  exit /b 1
 )
 goto :eof
 
+:abort
+exit /b !EXIT_CODE!
+
 :build
   if not "%ONLY%"=="" if not "%ONLY%"=="%~1" goto :eof
+  set "MATCHED=1"
 
-  if "%~1"=="26.1.2" (
+  if "%~1"=="26.1.2" (set "NEED_JDK25=1") else if "%~1"=="26.2" (set "NEED_JDK25=1") else if "%~1"=="26.3" (set "NEED_JDK25=1") else (set "NEED_JDK25=0")
+  if "!NEED_JDK25!"=="1" (
     call :resolve-jdk25
-    set "JAVA_HOME=%JDK25%"
-  ) else if "%~1"=="26.2" (
-    call :resolve-jdk25
-    set "JAVA_HOME=%JDK25%"
-  ) else if "%~1"=="26.3" (
-    call :resolve-jdk25
-    set "JAVA_HOME=%JDK25%"
+    if errorlevel 1 exit /b !errorlevel!
+    set "JAVA_HOME=!JDK25!"
   ) else (
     set "JAVA_HOME="
   )
@@ -42,8 +53,9 @@ goto :eof
     -Pminecraft_version_range="%~5"
 
   if errorlevel 1 (
-    echo 构建 %~1 失败（退出码 !errorlevel!），中止
-    exit /b 1
+    set "BUILD_ERR=!errorlevel!"
+    echo 构建 %~1 失败（退出码 !BUILD_ERR!），中止
+    exit /b !BUILD_ERR!
   )
 
   if exist dist\%~1 rmdir /s /q dist\%~1
@@ -71,6 +83,9 @@ goto :eof
   if not defined JDK25 if defined JAVA_HOME if exist "%JAVA_HOME%\bin\java.exe" (
     findstr /c:"JAVA_VERSION=""25" "%JAVA_HOME%\release" >nul 2>nul && set "JDK25=%JAVA_HOME%"
   )
+  if not defined JDK25 if defined ORIG_JAVA_HOME if exist "%ORIG_JAVA_HOME%\bin\java.exe" (
+    findstr /c:"JAVA_VERSION=""25" "%ORIG_JAVA_HOME%\release" >nul 2>nul && set "JDK25=%ORIG_JAVA_HOME%"
+  )
   if not defined JDK25 (
     for %%D in ("%ProgramFiles%\Java\jdk-25*" "%ProgramFiles%\Eclipse Adoptium\jdk-25*" "%ProgramFiles%\Microsoft\jdk-25*" "%LOCALAPPDATA%\Programs\Eclipse Adoptium\jdk-25*" "%LOCALAPPDATA%\Programs\Microsoft\jdk-25*") do (
       if not defined JDK25 if exist "%%~D\bin\java.exe" set "JDK25=%%~D"
@@ -86,6 +101,6 @@ goto :eof
 :load-env
   if not exist ".env" goto :eof
   for /f "usebackq eol=# tokens=1,* delims==" %%A in (".env") do (
-    if not defined %%A set "%%A=%%B"
+    if not "%%A"=="" if not defined %%A set "%%A=%%~B"
   )
   goto :eof

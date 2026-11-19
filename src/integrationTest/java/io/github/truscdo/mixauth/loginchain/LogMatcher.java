@@ -1,5 +1,5 @@
 // ============================================================================
-// 容错日志扫描工具，供服务器/MCC 双通道断言使用。读取时把非法或畸形
+// 容错日志扫描工具，供服务器/客户端双通道断言使用。读取时把非法或畸形
 // UTF-8 字节替换为 U+FFFD，避免日志中的脏字节掩盖要匹配的文本。
 // ============================================================================
 package io.github.truscdo.mixauth.loginchain;
@@ -40,15 +40,32 @@ public final class LogMatcher {
         }
     }
 
+    /** 返回当前日志文件按 UTF-8 解码后的字符长度（文件不存在时返回 0）。 */
+    public static int currentLength(Path f) {
+        return readUtf8(f).length();
+    }
+
     public static boolean contains(Path f, String pat) {
-        return readUtf8(f).contains(pat);
+        return containsFrom(f, pat, 0);
+    }
+
+    /** 仅在日志文件的 {@code [fromIndex, EOF)} 区间内查找指定模式。 */
+    public static boolean containsFrom(Path f, String pat, int fromIndex) {
+        String content = readUtf8(f);
+        int start = Math.max(0, fromIndex);
+        return start <= content.length() && content.indexOf(pat, start) >= 0;
     }
 
     /** 轮询日志文件直到出现指定模式，超时返回 false（每秒探测一次）。 */
     public static boolean waitForPattern(Path file, String pat, int timeoutSec) {
+        return waitForPatternFrom(file, pat, 0, timeoutSec);
+    }
+
+    /** 轮询日志文件直到在 {@code fromIndex} 之后出现指定模式，超时返回 false（每秒探测一次）。 */
+    public static boolean waitForPatternFrom(Path file, String pat, int fromIndex, int timeoutSec) {
         long deadline = System.nanoTime() + timeoutSec * 1_000_000_000L;
         while (System.nanoTime() < deadline) {
-            if (contains(file, pat))
+            if (containsFrom(file, pat, fromIndex))
                 return true;
             Processes.sleepMs(1000);
         }

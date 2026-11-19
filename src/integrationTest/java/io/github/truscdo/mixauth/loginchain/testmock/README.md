@@ -43,7 +43,7 @@ java -cp out io.github.truscdo.mixauth.loginchain.testmock.MockSessionServer \
 -Dmixauth.has_joined_url=http://127.0.0.1:18080/session/minecraft/hasJoined
 ```
 
-MCC 的 Yggdrasil `AuthServerUrl` 指向 `http://127.0.0.1:18080/`，因此认证和 join 请求也由同一个 mock 接收。
+测试客户端的 Yggdrasil 端点由 `MockYggdrasilSessionService` 指向 `http://127.0.0.1:18080/`，因此认证和 join 请求也由同一个 mock 接收。
 
 ## 验证
 

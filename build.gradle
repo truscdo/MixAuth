@@ -12,6 +12,31 @@ tasks.named('wrapper', Wrapper).configure {
 version = mod_version
 group = mod_group_id
 
+repositories {
+    mavenCentral()
+    maven {
+        name = 'opencollab-releases'
+        url = 'https://repo.opencollab.dev/main/'
+        mavenContent {
+            releasesOnly()
+        }
+        content {
+            includeGroup 'org.geysermc.mcprotocollib'
+            includeGroup 'org.cloudburstmc'
+            includeGroup 'org.cloudburstmc.math'
+            includeGroup 'com.nukkitx.fastutil'
+            excludeVersion 'org.geysermc.mcprotocollib', 'protocol', '1.21-20241010.155958-24'
+        }
+    }
+    maven {
+        name = 'opencollab-snapshots'
+        url = 'https://repo.opencollab.dev/maven-snapshots/'
+        content {
+            includeVersion 'org.geysermc.mcprotocollib', 'protocol', '1.21-20241010.155958-24'
+        }
+    }
+}
+
 sourceSets.main.resources {
     srcDir 'src/generated/resources'
     exclude '**/*.bbmodel'
@@ -28,7 +53,7 @@ sourceSets {
     testframeworkMod
 }
 
-if (project.minecraft_version == '1.21.0' || project.minecraft_version == '1.21.1') {
+if (project.minecraft_version == '1.21.1') {
     sourceSets.main.java.srcDir 'src/neo-1.21.1/java'
 } else {
     // 1.21.2+ 用 8 参 teleportTo，排除主目录 6 参 TeleportCompat（避免重复类）
@@ -59,7 +84,7 @@ if (project.minecraft_version == '1.21.0' || project.minecraft_version == '1.21.
     }
 }
 
-if (project.minecraft_version != '1.21.0' && project.minecraft_version != '1.21.1') {
+if (project.minecraft_version != '1.21.1') {
     sourceSets.test.java.exclude '**/gametest/**'
 }
 
@@ -217,16 +242,40 @@ dependencies {
     }
 }
 
+def mcplVersions = [
+        '1.21.1' : '1.21-20241010.155958-24',
+        '1.21.5' : '1.21.5-1',
+        '1.21.8' : '1.21.7-1',
+        '1.21.11': '1.21.11-1',
+        '26.1.2' : '26.1-1',
+        '26.2'   : '26.2',
+        '26.3'   : '26.3-4',
+]
+def mcplVersion = mcplVersions[project.minecraft_version as String]
+if (mcplVersion == null) {
+    throw new GradleException(
+            "No MCProtocolLib mapping defined for minecraft_version=${project.minecraft_version}")
+}
+def legacyMcplSession = project.minecraft_version == '1.21.1'
+
 sourceSets {
     integrationTest {
-        compileClasspath += sourceSets.main.output
-        runtimeClasspath += sourceSets.main.output
+        java {
+            if (legacyMcplSession) {
+                srcDir 'src/integrationTest-1.21.1/java'
+            } else {
+                srcDir 'src/integrationTest-modern/java'
+            }
+        }
     }
 }
 
 dependencies {
     integrationTestImplementation 'org.junit.jupiter:junit-jupiter:5.11.0'
+    integrationTestImplementation "org.geysermc.mcprotocollib:protocol:${mcplVersion}"
     integrationTestRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+    // 全部 7 个 MCProtocolLib 版本均依赖 slf4j-api:2.0.9，slf4j-simple 版本与之对齐
+    integrationTestRuntimeOnly 'org.slf4j:slf4j-simple:2.0.9'
 }
 
 def integrationTest = tasks.register('integrationTest', Test) {
@@ -254,8 +303,8 @@ def integrationTest = tasks.register('integrationTest', Test) {
     systemProperty 'lct.mcRange', project.minecraft_version_range
     systemProperty 'lct.runDir', "${rootDir}/run-login/${project.minecraft_version}".toString()
     systemProperty 'lct.buildDir', layout.buildDirectory.get().asFile.absolutePath
-    systemProperty 'lct.mccExe', System.getenv('MCC_EXE') ?: ''
     systemProperty 'lct.noBuild', 'true'
+    systemProperty 'org.slf4j.simpleLogger.defaultLogLevel', 'warn'
 
     maxParallelForks = 1
     timeout = Duration.ofMinutes(20)

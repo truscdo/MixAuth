@@ -2,7 +2,7 @@
 // 登录链集成测试的集中配置。
 //
 // 配置值优先取 Gradle 注入的系统属性（lct.*），其次可由环境变量覆盖
-// （MCC_EXE、MCC_DIR、JAVA_HOME、RCON_PW、RCON_PORT、SPORT、MOCK_PORT），
+// （JAVA_HOME、RCON_PW、RCON_PORT、SPORT、MOCK_PORT），
 // 最后回退到各字段的内置默认值。
 //
 // JDK 解析：JAVA_HOME 优先（run-login-it.bat 已按版本设置），其次 JDK_EXE
@@ -108,36 +108,6 @@ public final class LctConfig {
             Path jdir = Path.of(jdk).getParent();
             JCMD_BIN = jdir.resolve(IS_WINDOWS ? "jcmd.exe" : "jcmd").toString();
         }
-    }
-
-    /**
-     * 解析 MCC 无头客户端的可执行文件路径。
-     *
-     * 若 MCC_EXE 与 MCC_DIR 均未配置则返回 null（此时整个集成测试层应被
-     * 跳过而非失败）。既可接受精确的 exe 路径，也可接受目录——目录会被
-     * 规范化为该平台的客户端可执行名 {@code MinecraftClient.exe} /
-     * {@code MinecraftClient}。
-     */
-    public static String mccExe() {
-        String mcc = propOrEnv("lct.mccExe", "MCC_EXE", null);
-        if ((mcc == null || mcc.isEmpty()) && System.getenv("MCC_DIR") != null
-                && !System.getenv("MCC_DIR").isEmpty()) {
-            Path d = Path.of(System.getenv("MCC_DIR"));
-            Path f = d.resolve(IS_WINDOWS ? "MinecraftClient.exe" : "MinecraftClient");
-            if (Files.exists(f))
-                mcc = f.toString();
-        }
-        if (mcc != null && !mcc.isEmpty()) {
-            // tolerate a directory being passed (e.g. IDE runs where lct.mccExe
-            // carried MCC_DIR) by resolving the platform client name.
-            Path p = Path.of(mcc);
-            if (Files.isDirectory(p)) {
-                Path f = p.resolve(IS_WINDOWS ? "MinecraftClient.exe" : "MinecraftClient");
-                if (Files.exists(f))
-                    mcc = f.toString();
-            }
-        }
-        return (mcc == null || mcc.isEmpty()) ? null : mcc;
     }
 
     private static String prop(String key, String def) {

@@ -16,7 +16,7 @@ import java.util.concurrent.Executors;
  * 模拟 Mojang sessionserver（仅供测试使用，无第三方依赖）。
  *
  * <p>
- * 模拟 MixAuth 与 MCC 调用的 Mojang/Yggdrasil 端点：
+ * 模拟 MixAuth 服务端与测试客户端调用的 Mojang/Yggdrasil 端点：
  * <ul>
  * <li>{@code GET /minecraft/profile/lookup/name/{name}} — 登录前 profile 预检</li>
  * <li>{@code GET /session/minecraft/hasJoined?username=...&amp;serverId=...} —

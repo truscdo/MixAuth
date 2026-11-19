@@ -2,7 +2,7 @@
 package io.github.truscdo.mixauth.loginchain.scenario;
 
 import io.github.truscdo.mixauth.loginchain.LoginChainITBase;
-import io.github.truscdo.mixauth.loginchain.MccDriver;
+import io.github.truscdo.mixauth.loginchain.McClientDriver;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -34,7 +34,7 @@ public class OnlineHandshakePendingIT extends LoginChainITBase {
         clearKnownPlayer(username);
         try {
             assertTrue(mock.setMode("online", "online"), "mock /_mock/mode switch failed");
-            try (MccDriver.MccRun r = MccDriver.launchYggdrasil("M1", username, false)) {
+            try (McClientDriver.ClientRun r = McClientDriver.launchYggdrasil("M1", username)) {
                 assertTrue(r.awaitJoin(90),
                         () -> failMsg("online handshake client", "Server was successfully joined", r));
                 assertTrue(r.awaitServerLog("auth validation continuing online login", 30),
@@ -52,8 +52,8 @@ public class OnlineHandshakePendingIT extends LoginChainITBase {
         clearKnownPlayer(username);
         try {
             assertTrue(mock.setMode("online", "500"), "mock /_mock/mode switch failed");
-            try (MccDriver.MccRun r = MccDriver.launchYggdrasil("M4", username, true)) {
-                assertTrue(r.awaitClientLog("Online authentication failed: Internal server authentication error.", 90),
+            try (McClientDriver.ClientRun r = McClientDriver.launchYggdrasil("M4", username)) {
+                assertTrue(r.awaitDisconnectReason("Online authentication failed: Internal server authentication error.", 90),
                         () -> failMsg("hasJoined500 client",
                                 "Online authentication failed: Internal server authentication error.", r));
                 assertTrue(r.awaitServerLog("auth validation failed after online handshake", 30),

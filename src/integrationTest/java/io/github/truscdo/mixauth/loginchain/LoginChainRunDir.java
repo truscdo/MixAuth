@@ -30,8 +30,8 @@ public final class LoginChainRunDir {
         return runDir().resolve("logs/" + LctConfig.MC + "-stdout.log");
     }
 
-    public static Path mccBase() {
-        return runDir().resolve("mcc-test");
+    public static Path clientBase() {
+        return runDir().resolve("client-test");
     }
 
     public static Path mockLog() {
@@ -44,8 +44,8 @@ public final class LoginChainRunDir {
         Files.createDirectories(rd.resolve("config"));
         Files.createDirectories(rd.resolve("logs"));
         Processes.deleteRecursive(rd.resolve("mixauth"));
-        Processes.deleteRecursive(mccBase());
-        Files.createDirectories(mccBase());
+        Processes.deleteRecursive(clientBase());
+        Files.createDirectories(clientBase());
 
         Files.deleteIfExists(serverOut());
         Files.deleteIfExists(mockLog());

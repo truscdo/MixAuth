@@ -1,15 +1,14 @@
 // ============================================================================
 // 登录链集成测试基类（PER_CLASS）：统一管理服务器、mock sessionserver 与
-// MCC 客户端子进程的完整生命周期。
+// MCProtocolLib 客户端会话的完整生命周期。
 //
 //   @BeforeAll  构建/准备服务器运行目录（可跳过构建）
 //               → 启动 mock（在线预检层）→ 启动服务器 → 等待就绪 → RCON 探活
-//   每个 @Test  切换 mock 响应模式 → 启动 MCC → 客户端/服务器双通道断言
+//   每个 @Test  切换 mock 响应模式 → 启动客户端 → 客户端/服务器双通道断言
 //   @AfterAll   RCON 停服 → jstack 采样 → 兜底强杀 → 停止 mock
 //               → 归档日志到 build/reports/integrationTest/artifacts/<类名>/
 //
 // 约定：
-//   - 未配置 MCC 二进制时整层跳过（抛 TestAbortedException，不判失败）。
 //   - 某类所有 @Test 均 @Disabled 时，不启动服务器，直接整体跳过。
 // ============================================================================
 package io.github.truscdo.mixauth.loginchain;
@@ -19,7 +18,6 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
-import org.opentest4j.TestAbortedException;
 
 import java.io.IOException;
 import java.lang.reflect.Method;
@@ -56,7 +54,6 @@ public abstract class LoginChainITBase {
             Processes.log("=== " + scenarioName + ": all tests @Disabled - skipping server startup ===");
             return;
         }
-        mccAvailabilityOrAbort();
         try {
             server = new IntegrationServerManager();
             if (!LctConfig.NO_BUILD) {
@@ -111,13 +108,6 @@ public abstract class LoginChainITBase {
             archiveCurrentLogs();
     }
 
-    private void mccAvailabilityOrAbort() {
-        if (LctConfig.mccExe() == null) {
-            throw new TestAbortedException(
-                    "MCC binary not found - set MCC_EXE or MCC_DIR; integration-test layer skipped");
-        }
-    }
-
     private boolean allTestsDisabled() {
         // getMethods() 只返回 public 方法；改用 getDeclaredMethods() 沿继承链
         // 扫描，避免把包级（非 public）的 @Test 方法误判为「全部禁用」。
@@ -132,7 +122,7 @@ public abstract class LoginChainITBase {
         return true;
     }
 
-    /** 场景结束后把服务器与 MCC 日志归档到报告目录，作为失败时的现场证据。 */
+    /** 场景结束后把服务器与客户端日志归档到报告目录，作为失败时的现场证据。 */
     private void archiveCurrentLogs() {
         try {
             Path dest = LctConfig.ARTIFACTS_DIR.resolve(scenarioName);
@@ -145,9 +135,9 @@ public abstract class LoginChainITBase {
             if (Files.exists(outStd)) {
                 Files.copy(outStd, dest.resolve("server-stdout.log"), StandardCopyOption.REPLACE_EXISTING);
             }
-            Path mcc = LoginChainRunDir.mccBase();
-            if (Files.exists(mcc)) {
-                try (var walk = Files.walk(mcc)) {
+            Path clientDir = LoginChainRunDir.clientBase();
+            if (Files.exists(clientDir)) {
+                try (var walk = Files.walk(clientDir)) {
                     walk.filter(Files::isRegularFile)
                             .filter(p -> p.toString().endsWith(".out.log"))
                             .forEach(p -> {
@@ -167,7 +157,7 @@ public abstract class LoginChainITBase {
 
     // ---- 断言失败消息构造：附带客户端/服务器日志尾部，便于定位 ----
 
-    protected static String failMsg(String channel, String expected, MccDriver.MccRun r) {
+    protected static String failMsg(String channel, String expected, McClientDriver.ClientRun r) {
         StringBuilder sb = new StringBuilder();
         sb.append("登录链断言失败: ").append(channel)
                 .append("; expected pattern '").append(expected).append("'; client log tail:").append('\n');
@@ -176,7 +166,7 @@ public abstract class LoginChainITBase {
         return sb.toString();
     }
 
-    protected static String failMsgServer(String expected, MccDriver.MccRun r) {
+    protected static String failMsgServer(String expected, McClientDriver.ClientRun r) {
         StringBuilder sb = new StringBuilder();
         sb.append("登录链服务器断言失败；期望模式 '").append(expected)
                 .append("'; server log tail:").append('\n');
