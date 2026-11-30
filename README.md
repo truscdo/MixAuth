@@ -59,8 +59,8 @@ Until an offline player registers or logs in, they remain in a pending authentic
 
 ### Configuration File
 
-- The server configuration file is named `mixauth-server.toml`.
-- NeoForge loads this file using its SERVER configuration rules.
+- The configuration file is located at `config/mixauth-server.toml`.
+- NeoForge loads this file from the global `config/` directory using its `COMMON` configuration rules.
 - We recommend restarting the server after changing the configuration to ensure that all updated authentication settings take effect.
 
 ### Default Configuration

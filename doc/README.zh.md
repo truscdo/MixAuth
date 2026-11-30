@@ -59,8 +59,8 @@ For the English documentation, see [README.md](../README.md).
 
 ### 配置文件位置
 
-- 服务端配置文件名为 `mixauth-server.toml`。
-- NeoForge 会按 SERVER 配置规则加载该文件。
+- 配置文件位于 `config/mixauth-server.toml`。
+- NeoForge 会按 `COMMON` 配置规则从全局 `config/` 目录加载该文件。
 - 修改配置后建议重启服务器，使新的认证参数在下一次启动时完整生效。
 
 ### 默认配置

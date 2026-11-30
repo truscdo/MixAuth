@@ -19,7 +19,7 @@ public final class AuthMod {
     private static final Logger LOGGER = LogUtil.getLogger();
 
     public AuthMod(ModContainer modContainer) {
-        modContainer.registerConfig(ModConfig.Type.SERVER, AuthServerConfig.SPEC, "mixauth-server.toml");
+        modContainer.registerConfig(ModConfig.Type.COMMON, AuthServerConfig.SPEC, "mixauth-server.toml");
 
         LOGGER.info("Loaded mod {}", MODID);
 
