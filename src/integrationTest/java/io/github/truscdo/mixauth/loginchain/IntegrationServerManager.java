@@ -4,9 +4,8 @@
 //   注入 mock sessionserver 的地址；离线层不注入。统一使用
 //   -Dfml.modFolders=mixauth%%... 指定 mod 的编译产物与资源目录。
 //
-// build() 为当前选择的版本重新运行 gradlew prepareServerRun classes
-// createServerLaunchScript（默认会先删除编译产物；可通过 CLEAN_BUILD=false 关闭，
-// 由外层脚本逐版本预先清理时使用）。
+// RCON 采用持久化长连接复用与哨兵包定界；waitReady/rconProbe/stop 采用
+// 100~150ms 高频探活并在服务器进程崩溃时快速失败。
 // ============================================================================
 package io.github.truscdo.mixauth.loginchain;
 
@@ -16,11 +15,13 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.concurrent.TimeUnit;
 
 public final class IntegrationServerManager {
 
     private Process serverProc;
+    private RconClient rconClient;
     private boolean started;
 
     /** 为当前选中的版本运行 Gradle 准备任务，生成服务器启动所需的 moddev 产物。 */
@@ -42,20 +43,18 @@ public final class IntegrationServerManager {
             return false;
         }
 
-        // 跨版本切换时需要删除编译/资源产物强制重建（Gradle 配置缓存按属性
-        // 「名称」而非「值」判断 up-to-date，版本切换可能误判为无需重建）。
-        // 外层脚本已逐版本预清理并关闭 CLEAN_BUILD 时，此处不再重复清理。
+        // 仅在显式开启 CLEAN_BUILD（非隔离目录且非外层预构建）时执行兜底清理
         if (LctConfig.CLEAN_BUILD) {
             Processes.deleteRecursive(LctConfig.BUILD_DIR.resolve("classes"));
             Processes.deleteRecursive(LctConfig.BUILD_DIR.resolve("libs"));
             Processes.deleteRecursive(LctConfig.BUILD_DIR.resolve("resources"));
-        }
-        for (String f : List.of("serverRunClasspath.txt", "serverRunVmArgs.txt",
-                "serverRunProgramArgs.txt", "serverLegacyClasspath.txt", "serverLog4j2.xml",
-                "runServer.cmd", "minecraft_assets.properties")) {
-            try {
-                Files.deleteIfExists(LctConfig.BUILD_DIR.resolve("moddev/" + f));
-            } catch (IOException ignored) {
+            for (String f : List.of("serverRunClasspath.txt", "serverRunVmArgs.txt",
+                    "serverRunProgramArgs.txt", "serverLegacyClasspath.txt", "serverLog4j2.xml",
+                    "runServer.cmd", "minecraft_assets.properties")) {
+                try {
+                    Files.deleteIfExists(LctConfig.BUILD_DIR.resolve("moddev/" + f));
+                } catch (IOException ignored) {
+                }
             }
         }
 
@@ -68,6 +67,9 @@ public final class IntegrationServerManager {
                 "-Pparchment_minecraft_version=" + LctConfig.PARCHMENT_MC,
                 "-Pparchment_mappings_version=" + LctConfig.PARCHMENT_MAP,
                 "-Pminecraft_version_range=" + LctConfig.MC_RANGE));
+        if (LctConfig.IS_VERSIONED_BUILD_DIR) {
+            cmd.add("-PversionedBuildDir=true");
+        }
         Processes.log("  gradle: " + Processes.commandLine(cmd));
         Process p = Processes.startProc(cmd, LctConfig.PROJECT,
                 LctConfig.BUILD_DIR.resolve("gradle-run.log"), null);
@@ -88,6 +90,14 @@ public final class IntegrationServerManager {
 
         List<String> cmd = new ArrayList<>();
         cmd.add(LctConfig.JAVA_BIN);
+        if (!LctConfig.SERVER_XMX.isEmpty()) {
+            cmd.add("-Xmx" + LctConfig.SERVER_XMX);
+        }
+        cmd.add("-XX:+TieredCompilation");
+        cmd.add("-XX:TieredStopAtLevel=1");
+        if (LctConfig.SERVER_CPUS > 0) {
+            cmd.add("-XX:ActiveProcessorCount=" + LctConfig.SERVER_CPUS);
+        }
         if (withMock) {
             // 注入 mock 地址参数（mockArgs() 里的两个 -D 参数需拆分后逐个添加）
             for (String token : mockArgs().split(" (?=-D)"))
@@ -107,59 +117,84 @@ public final class IntegrationServerManager {
                     String.valueOf(serverProc.pid()), StandardCharsets.US_ASCII);
         } catch (IOException ignored) {
         }
-        Processes.log("  server launched (stop via RCON)");
+        Processes.log("  server launched (pid=" + serverProc.pid()
+                + ", sport=" + LctConfig.SPORT + ", rcon=" + LctConfig.RCON_PORT + ")");
         started = true;
         return true;
     }
 
-    /** 等待服务器就绪：日志出现 "Done" 且游戏端口可连接（最长 180 秒）。 */
+    public boolean isAlive() {
+        return started && serverProc != null && serverProc.isAlive();
+    }
+
+    /** 等待服务器就绪：日志出现 "Done" 且游戏端口可连接（150ms 高频探活，进程崩溃即快断）。 */
     public boolean waitReady() {
         Processes.log("=== wait server ready ===");
-        long deadline = System.nanoTime() + 180_000_000_000L; // 180s
-        int sec = 0;
-        while (System.nanoTime() < deadline) {
+        long startNs = System.nanoTime();
+        long deadline = startNs + 180_000_000_000L; // 180s
+        while (System.nanoTime() < deadline && !Thread.currentThread().isInterrupted()) {
+            ensureServerAlive("startup");
             if (LogMatcher.contains(LoginChainRunDir.serverLog(), "Done")
                     && Processes.portListening(LctConfig.SPORT)) {
-                Processes.log("  server ready after ~" + sec + "s");
+                String elapsed = String.format(Locale.ROOT, "%.1fs", (System.nanoTime() - startNs) / 1e9);
+                Processes.log("  server ready after " + elapsed
+                        + " (server-port=" + LctConfig.SPORT
+                        + ", rcon.port=" + LctConfig.RCON_PORT
+                        + ", mock.port=" + LctConfig.MOCK_PORT + ")");
                 return true;
             }
-            Processes.sleepMs(1000);
-            sec++;
+            Processes.waitOrSleep(serverProc, 150);
         }
+        ensureServerAlive("startup timeout");
         Processes.log("  server not ready after timeout (" + LoginChainRunDir.serverLog() + ")");
         return false;
     }
 
-    /** 通过 RCON 执行 list 探测服务器可用性（最长 15 秒）。 */
+    /** 通过 RCON 执行 list 探测服务器可用性并建立长连接（100ms 步长，最长 15 秒）。 */
     public boolean rconProbe() {
         Processes.log("=== RCON probe ===");
         long deadline = System.nanoTime() + 15_000_000_000L;
-        while (System.nanoTime() < deadline) {
+        while (System.nanoTime() < deadline && !Thread.currentThread().isInterrupted()) {
+            ensureServerAlive("RCON probe");
             String out = rcon("list");
             if (!out.isEmpty()) {
                 Processes.log("  RCON ready: " + out.trim());
                 return true;
             }
-            Processes.sleepMs(1000);
+            Processes.waitOrSleep(serverProc, 100);
         }
+        ensureServerAlive("RCON probe timeout");
         Processes.log("  RCON not ready");
         return false;
     }
 
-    public String rcon(String command) {
-        try {
-            RconClient rc = new RconClient("127.0.0.1", LctConfig.RCON_PORT, LctConfig.RCON_PW);
+    /** 发送 RCON 指令：复用持久化连接，若已有连接异常断开则自动重连并重试一次。 */
+    public synchronized String rcon(String command) {
+        String normalized = command == null ? "" : command.trim();
+        boolean isStop = "stop".equalsIgnoreCase(normalized) || "/stop".equalsIgnoreCase(normalized);
+        for (int attempt = 0; attempt < 2; attempt++) {
+            boolean wasOpen = rconClient != null && rconClient.isOpen();
             try {
-                return rc.sendCommand(command);
-            } finally {
-                rc.close();
+                if (!wasOpen) {
+                    closeRcon();
+                    rconClient = new RconClient("127.0.0.1", LctConfig.RCON_PORT, LctConfig.RCON_PW);
+                }
+                String out = rconClient.sendCommand(command);
+                if (isStop) {
+                    closeRcon();
+                }
+                return out;
+            } catch (IOException e) {
+                closeRcon();
+                if (!wasOpen || isStop || attempt == 1) {
+                    return "";
+                }
             }
-        } catch (IOException e) {
-            return "";
         }
+        return "";
     }
 
-    /** 停止服务器：RCON 停服 → 等待端口释放 → 超时时采集 jstack 并强杀兜底。 */
+    /** 停止服务器：RCON 停服 → 150ms 高频轮询退出 → 超时时采集 jstack 并强杀兜底。 */
     public void stop() {
         if (!started) {
             Processes.log("  stop server: not started, skip");
@@ -168,16 +203,23 @@ public final class IntegrationServerManager {
         Processes.log("=== stop server ===");
         long serverPid = serverProc == null ? -1 : serverProc.pid();
         rcon("stop");
-        int i = 0;
-        while (i < 45) {
-            if (!Processes.portListening(LctConfig.SPORT)) {
+        closeRcon();
+
+        long deadline = System.nanoTime() + 45_000_000_000L;
+        while (System.nanoTime() < deadline && !Thread.currentThread().isInterrupted()) {
+            boolean procDead = serverProc == null || !serverProc.isAlive();
+            if (procDead && !Processes.portListening(LctConfig.SPORT)) {
                 break;
             }
-            Processes.sleepMs(1000);
-            i++;
+            if (procDead) {
+                Processes.sleepMs(150);
+            } else {
+                Processes.waitOrSleep(serverProc, 150);
+            }
         }
-        boolean exited = serverProc == null || Processes.waitExit(serverProc, i < 45 ? 15 : 1);
-        if (i >= 45 || !exited) {
+
+        boolean exited = serverProc == null || !serverProc.isAlive() || Processes.waitExit(serverProc, 1);
+        if (!exited || Processes.portListening(LctConfig.SPORT)) {
             captureThreadDump(serverPid);
             Processes.log("  stop timeout, killing " + (serverPid > 0 ? serverPid : "?"));
             Processes.kill(serverProc);
@@ -185,6 +227,23 @@ public final class IntegrationServerManager {
             Processes.log("  server stopped");
         }
         started = false;
+    }
+
+    private synchronized void closeRcon() {
+        if (rconClient != null) {
+            rconClient.close();
+            rconClient = null;
+        }
+    }
+
+    private void ensureServerAlive(String phase) {
+        if (serverProc == null || serverProc.isAlive()) {
+            return;
+        }
+        List<String> tail = LogMatcher.tail(LoginChainRunDir.serverOut(), 30);
+        String tailText = tail.isEmpty() ? "" : "\n--- server-stdout tail ---\n" + String.join("\n", tail);
+        throw new IllegalStateException("Server JVM exited prematurely during " + phase
+                + " (pid=" + serverProc.pid() + ", exitCode=" + serverProc.exitValue() + ")" + tailText);
     }
 
     private void captureThreadDump(long serverPid) {

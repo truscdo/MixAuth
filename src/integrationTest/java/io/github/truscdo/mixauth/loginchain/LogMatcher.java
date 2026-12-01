@@ -56,18 +56,18 @@ public final class LogMatcher {
         return start <= content.length() && content.indexOf(pat, start) >= 0;
     }
 
-    /** 轮询日志文件直到出现指定模式，超时返回 false（每秒探测一次）。 */
+    /** 轮询日志文件直到出现指定模式，超时返回 false（每 100ms 探测一次）。 */
     public static boolean waitForPattern(Path file, String pat, int timeoutSec) {
         return waitForPatternFrom(file, pat, 0, timeoutSec);
     }
 
-    /** 轮询日志文件直到在 {@code fromIndex} 之后出现指定模式，超时返回 false（每秒探测一次）。 */
+    /** 轮询日志文件直到在 {@code fromIndex} 之后出现指定模式，超时返回 false（每 100ms 探测一次）。 */
     public static boolean waitForPatternFrom(Path file, String pat, int fromIndex, int timeoutSec) {
         long deadline = System.nanoTime() + timeoutSec * 1_000_000_000L;
         while (System.nanoTime() < deadline) {
             if (containsFrom(file, pat, fromIndex))
                 return true;
-            Processes.sleepMs(1000);
+            Processes.sleepMs(100);
         }
         return false;
     }

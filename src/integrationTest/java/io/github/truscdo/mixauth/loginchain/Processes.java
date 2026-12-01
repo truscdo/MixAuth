@@ -68,6 +68,18 @@ public final class Processes {
         return p;
     }
 
+    public static void waitOrSleep(Process p, long millis) {
+        if (p == null) {
+            sleepMs(millis);
+            return;
+        }
+        try {
+            p.waitFor(millis, TimeUnit.MILLISECONDS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+    }
+
     public static boolean waitExit(Process p, int timeoutSec) {
         try {
             return p.waitFor(timeoutSec, TimeUnit.SECONDS);
@@ -87,7 +99,7 @@ public final class Processes {
 
     public static boolean portListening(int port) {
         try (Socket s = new Socket()) {
-            s.connect(new InetSocketAddress("127.0.0.1", port), 500);
+            s.connect(new InetSocketAddress("127.0.0.1", port), 200);
             return true;
         } catch (IOException e) {
             return false;
@@ -97,17 +109,25 @@ public final class Processes {
     public static void deleteRecursive(Path dir) {
         if (!Files.exists(dir))
             return;
-        try (var walk = Files.walk(dir)) {
-            walk.sorted(Comparator.reverseOrder()).forEach(p -> {
-                try {
-                    Files.deleteIfExists(p);
-                } catch (IOException e) {
-                    throw new UncheckedIOException(e);
+        IOException lastError = null;
+        for (int attempt = 1; attempt <= 20; attempt++) {
+            if (!Files.exists(dir))
+                return;
+            try {
+                try (var walk = Files.walk(dir)) {
+                    for (Path p : walk.sorted(Comparator.reverseOrder()).toList()) {
+                        Files.deleteIfExists(p);
+                    }
                 }
-            });
-        } catch (IOException e) {
-            throw new UncheckedIOException(e);
+                return;
+            } catch (IOException e) {
+                lastError = e;
+                if (attempt < 20) {
+                    sleepMs(250);
+                }
+            }
         }
+        throw new UncheckedIOException(lastError);
     }
 
     public static String commandLine(List<String> cmd) {

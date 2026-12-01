@@ -57,23 +57,28 @@ public final class LoginChainRunDir {
         Files.copy(cfg.resolve("mixauth-server.toml"), rd.resolve("config/mixauth-server.toml"),
                 StandardCopyOption.REPLACE_EXISTING);
 
-        // 追加在线模式 + RCON 配置到 server.properties（追加在后，键重复时
-        // 后写入的值生效）。
+        // 追加动态端口、在线模式、RCON 与测试期间降噪/提速参数到 server.properties（追加在后，键重复时后写入的值生效）。
         String props = String.join(System.lineSeparator(),
+                "server-port=" + LctConfig.SPORT,
                 "online-mode=false",
                 "enforce-secure-profile=false",
                 "enable-rcon=true",
                 "rcon.port=" + LctConfig.RCON_PORT,
-                "rcon.password=" + LctConfig.RCON_PW) + System.lineSeparator();
+                "rcon.password=" + LctConfig.RCON_PW,
+                "sync-chunk-writes=false",
+                "spawn-animals=false",
+                "spawn-monsters=false",
+                "spawn-npcs=false",
+                "max-players=10") + System.lineSeparator();
         Files.writeString(rd.resolve("server.properties"), props, StandardCharsets.ISO_8859_1,
                 StandardOpenOption.APPEND);
 
-        // 按需改写 mixauth-server.toml 中的信任窗口（用最小正则替换，避免引入 TOML 依赖）。
+        // 按需改写 mixauth-server.toml 中的信任窗口（保留原有缩进，避免引入 TOML 依赖）。
         int tw = trusted ? TRUSTED_HOURS : 0;
         Path toml = rd.resolve("config/mixauth-server.toml");
         String content = Files.readString(toml, StandardCharsets.UTF_8);
-        String pat = "(?m)^trusted_login_window_hours\\s*=\\s*\\d+";
-        content = content.replaceFirst(pat, "trusted_login_window_hours = " + tw);
+        String pat = "(?m)^([ \\t]*)trusted_login_window_hours\\s*=\\s*\\d+";
+        content = content.replaceFirst(pat, "$1trusted_login_window_hours = " + tw);
         Files.writeString(toml, content, StandardCharsets.UTF_8);
 
         Files.deleteIfExists(serverLog());

@@ -26,20 +26,29 @@ public final class MockServerManager {
         // mock 位于 integrationTest 源集，直接用本测试 JVM 的 classpath
         // 在子 JVM 中启动其主类。
         List<String> cmd = List.of(LctConfig.JAVA_BIN,
+                "-Xmx64m",
+                "-XX:+TieredCompilation",
+                "-XX:TieredStopAtLevel=1",
+                "-XX:ActiveProcessorCount=1",
                 "-cp", System.getProperty("java.class.path"),
                 "io.github.truscdo.mixauth.loginchain.testmock.MockSessionServer",
                 "--port", String.valueOf(LctConfig.MOCK_PORT),
                 "--profile-mode", "online",
                 "--hasjoined-mode", "online");
         mockProc = Processes.startProc(cmd, null, LoginChainRunDir.mockLog(), null);
-        Processes.log("  mock launched");
-        int i = 0;
-        while (i < 10 && !Processes.portListening(LctConfig.MOCK_PORT)) {
-            Processes.sleepMs(500);
-            i++;
+        Processes.log("  mock launched (port=" + LctConfig.MOCK_PORT + ")");
+        for (int i = 0; i < 100 && !Processes.portListening(LctConfig.MOCK_PORT); i++) {
+            if (!mockProc.isAlive()) {
+                Processes.log("  FAIL: mock exited prematurely (exitCode=" + mockProc.exitValue() + ")");
+                LogMatcher.dumpLog(LoginChainRunDir.mockLog());
+                return false;
+            }
+            Processes.waitOrSleep(mockProc, 50);
         }
         if (!Processes.portListening(LctConfig.MOCK_PORT)) {
             Processes.log("  FAIL: mock not listening on " + LctConfig.MOCK_PORT);
+            LogMatcher.dumpLog(LoginChainRunDir.mockLog());
+            Processes.kill(mockProc);
             return false;
         }
         try {
@@ -49,6 +58,10 @@ public final class MockServerManager {
         }
         started = true;
         return true;
+    }
+
+    public boolean isAlive() {
+        return started && mockProc != null && mockProc.isAlive();
     }
 
     private void cleanupStaleMock() {

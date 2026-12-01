@@ -12,6 +12,12 @@ tasks.named('wrapper', Wrapper).configure {
 version = mod_version
 group = mod_group_id
 
+def mcVersion = project.minecraft_version as String
+def useVersionedBuildDir = project.findProperty('versionedBuildDir')?.toString()?.toBoolean() ?: false
+if (useVersionedBuildDir) {
+    layout.buildDirectory.set(layout.projectDirectory.dir("build/mc-${mcVersion}"))
+}
+
 repositories {
     mavenCentral()
     maven {
@@ -119,12 +125,14 @@ neoForge {
         client {
             client()
             systemProperty 'neoforge.enabledGameTestNamespaces', project.mod_id
+            logLevel = org.slf4j.event.Level.DEBUG
         }
 
         server {
             server()
             programArgument '--nogui'
             systemProperty 'neoforge.enabledGameTestNamespaces', project.mod_id
+            logLevel = org.slf4j.event.Level.INFO
         }
 
         gameTestServer {
@@ -135,6 +143,7 @@ neoForge {
             // 独立测试运行目录：预写小值配置（mixauth-server.toml）/ server.properties / eula.txt，
             // 不污染开发用 run/ 目录；世界与 DB 随目录清理而重置（幂等）
             gameDirectory = file('run-gametest')
+            logLevel = org.slf4j.event.Level.DEBUG
         }
 
         data {
@@ -146,7 +155,6 @@ neoForge {
 
         configureEach {
             systemProperty 'forge.logging.markers', 'REGISTRIES'
-            logLevel = org.slf4j.event.Level.DEBUG
         }
     }
 
@@ -208,13 +216,13 @@ dependencies {
     testImplementation "net.neoforged:testframework:${project.neo_version}"
     testframeworkModRuntime "net.neoforged:testframework:${project.neo_version}"
 
-    jarJar(implementation(group: 'at.favre.lib', name: 'bcrypt')) {
+    jarJar(implementation('at.favre.lib:bcrypt')) {
         version {
             strictly '[0.8.0, 0.11.0)'
             prefer '0.10.2'
         }
     }
-    jarJar(implementation(group: 'at.favre.lib', name: 'bytes')) {
+    jarJar(implementation('at.favre.lib:bytes')) {
         version {
             strictly '[1.0.0, 2.0.0)'
             prefer '1.5.0'
@@ -229,7 +237,7 @@ dependencies {
         additionalRuntimeClasspath 'at.favre.lib:bcrypt:0.10.2'
         additionalRuntimeClasspath 'at.favre.lib:bytes:1.5.0'
     }
-    jarJar(implementation(group: 'com.h2database', name: 'h2') {
+    jarJar(implementation('com.h2database:h2') {
         version {
             strictly '[2.1.210, 2.5.0)'
             prefer '2.4.240'
@@ -337,7 +345,7 @@ var generateModMetadata = tasks.register('generateModMetadata', ProcessResources
     inputs.properties replaceProperties
     expand replaceProperties
     from 'src/main/templates'
-    into 'build/generated/sources/modMetadata'
+    into layout.buildDirectory.dir('generated/sources/modMetadata')
 }
 
 sourceSets.main.resources.srcDir generateModMetadata
@@ -352,7 +360,7 @@ publishing {
 
     repositories {
         maven {
-            url "file://${project.projectDir}/repo"
+            url = project.file('repo').toURI()
         }
     }
 }

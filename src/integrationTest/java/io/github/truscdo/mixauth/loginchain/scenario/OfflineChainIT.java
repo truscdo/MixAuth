@@ -10,7 +10,7 @@
 //   ③ 重进 → 连续三次错误密码 → 临时封禁并断线
 //   ④ 封禁期间重进 → 被拒绝（disconnect）
 //
-// 运行：run-login-it.bat --offline，或
+// 运行：matrix-it.bat --offline，或
 //   gradlew integrationTest -Plct.layer=offline -Pminecraft_version=1.21.5 ...
 // ============================================================================
 package io.github.truscdo.mixauth.loginchain.scenario;

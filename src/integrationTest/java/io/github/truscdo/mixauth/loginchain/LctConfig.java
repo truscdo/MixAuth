@@ -5,8 +5,8 @@
 // （JAVA_HOME、RCON_PW、RCON_PORT、SPORT、MOCK_PORT），
 // 最后回退到各字段的内置默认值。
 //
-// JDK 解析：JAVA_HOME 优先（run-login-it.bat 已按版本设置），其次 JDK_EXE
-// （IDE 直跑时的可选覆盖），最后 PATH。
+// JDK 解析：当前测试 JVM java.home 优先，其次 JAVA_HOME（matrix-it.bat 已按版本设置），
+// 最后 PATH。
 //
 // 版本目录覆盖 version-matrix.txt 中的版本；26.3 的 NeoForge 构建当前为 Beta。
 // 26.1 起无需 Parchment（官方参数名可用），parchment 字段传占位符 "-"，
@@ -16,10 +16,15 @@ package io.github.truscdo.mixauth.loginchain;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.net.ServerSocket;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 public final class LctConfig {
 
@@ -29,7 +34,7 @@ public final class LctConfig {
 
     public static final Path PROJECT = Path.of(System.getProperty("user.dir")).toAbsolutePath().normalize();
 
-    /** 版本矩阵单一数据源：项目根 version-matrix.txt（与 build-matrix.bat / run-login-it.* 共享）。 */
+    /** 版本矩阵单一数据源：项目根 version-matrix.txt（与 matrix-build.bat / matrix-it.* 共享）。 */
     public static final Map<String, Version> VERSIONS = loadVersions();
 
     private static Map<String, Version> loadVersions() {
@@ -73,31 +78,43 @@ public final class LctConfig {
     public static final boolean NO_BUILD = Boolean.parseBoolean(prop("lct.noBuild", "false"));
     /**
      * 嵌套构建前是否删除 build/classes|libs|resources（跨版本切换的兜底清理）。
-     * 外层脚本逐版本预清理后会把 L3_CLEAN_BUILD 置为 false，避免同一版本重复
-     * 全量编译。
+     * 当处于版本隔离目录（build/mc-<ver>）或已由外层 Gradle 任务预构建（NO_BUILD）时默认 false。
      */
-    public static final boolean CLEAN_BUILD = Boolean.parseBoolean(
-            propOrEnv("lct.cleanBuild", "L3_CLEAN_BUILD", "true"));
+    public static final boolean IS_VERSIONED_BUILD_DIR;
+    public static final boolean CLEAN_BUILD;
     public static final boolean TRUSTED = Boolean.parseBoolean(prop("lct.trusted", "false"));
+    public static final String SERVER_XMX = propOrEnv("lct.serverXmx", "LCT_SERVER_XMX", "1536m");
+    public static final int SERVER_CPUS;
 
-    // ---- 端口：优先取环境变量，其次默认值 ----
-    public static final int RCON_PORT = envOrInt("RCON_PORT", 25575);
+    // ---- 端口：环境变量显式指定时使用指定值，否则动态分配互不冲突的本地空闲端口 ----
+    public static final int RCON_PORT;
     public static final String RCON_PW = envOr("RCON_PW", "test123");
-    public static final int SPORT = envOrInt("SPORT", 25565);
-    public static final int MOCK_PORT = envOrInt("MOCK_PORT", 18080);
+    public static final int SPORT;
+    public static final int MOCK_PORT;
 
-    // ---- JDK 解析：JAVA_HOME 优先（run-login-it.bat 已按版本设置），
-    // 其次 PATH ----
+    // ---- JDK 解析：优先当前测试 JVM 的 java.home（自动透传 Gradle Toolchain），
+    // 其次 JAVA_HOME，最后回退 PATH ----
     public static final String JAVA_BIN;
     public static final String JCMD_BIN;
 
     static {
-        String jdk = null;
-        if (System.getenv("JAVA_HOME") != null && !System.getenv("JAVA_HOME").isEmpty()) {
-            Path jh = Path.of(System.getenv("JAVA_HOME"));
-            Path j = jh.resolve(IS_WINDOWS ? "bin\\java.exe" : "bin/java");
-            if (Files.exists(j))
-                jdk = j.toString();
+        Path buildDirName = BUILD_DIR.getFileName();
+        IS_VERSIONED_BUILD_DIR = buildDirName != null && buildDirName.toString().startsWith("mc-");
+        boolean defaultCleanBuild = !NO_BUILD && !IS_VERSIONED_BUILD_DIR;
+        CLEAN_BUILD = Boolean.parseBoolean(
+                propOrEnv("lct.cleanBuild", "L3_CLEAN_BUILD", String.valueOf(defaultCleanBuild)));
+
+        int[] ports = resolvePorts(
+                envOrPositiveInt("SPORT"),
+                envOrPositiveInt("RCON_PORT"),
+                envOrPositiveInt("MOCK_PORT"));
+        SPORT = ports[0];
+        RCON_PORT = ports[1];
+        MOCK_PORT = ports[2];
+
+        String jdk = resolveJavaBin(System.getProperty("java.home"));
+        if (jdk == null) {
+            jdk = resolveJavaBin(System.getenv("JAVA_HOME"));
         }
         if (jdk == null || jdk.isEmpty())
             jdk = "java";
@@ -107,6 +124,79 @@ public final class LctConfig {
         } else {
             Path jdir = Path.of(jdk).getParent();
             JCMD_BIN = jdir.resolve(IS_WINDOWS ? "jcmd.exe" : "jcmd").toString();
+        }
+        SERVER_CPUS = resolveServerCpus();
+    }
+
+    private static int resolveServerCpus() {
+        String raw = propOrEnv("lct.serverCpus", "LCT_SERVER_CPUS", "");
+        if (!raw.isEmpty()) {
+            try {
+                int parsed = Integer.parseInt(raw.trim());
+                if (parsed >= 0) {
+                    return parsed;
+                }
+            } catch (NumberFormatException ignored) {
+            }
+        }
+        return Math.max(2, Math.min(4, Runtime.getRuntime().availableProcessors() / 2));
+    }
+
+    private static String resolveJavaBin(String javaHome) {
+        if (javaHome == null || javaHome.isEmpty()) {
+            return null;
+        }
+        Path bin = Path.of(javaHome).resolve(IS_WINDOWS ? "bin\\java.exe" : "bin/java");
+        return Files.exists(bin) ? bin.toString() : null;
+    }
+
+    private static int envOrPositiveInt(String key) {
+        String v = System.getenv(key);
+        if (v == null || v.isEmpty()) {
+            return -1;
+        }
+        try {
+            int parsed = Integer.parseInt(v.trim());
+            return parsed > 0 && parsed <= 65535 ? parsed : -1;
+        } catch (NumberFormatException e) {
+            return -1;
+        }
+    }
+
+    private static int[] resolvePorts(int... configured) {
+        int[] resolved = configured.clone();
+        Set<Integer> used = new HashSet<>();
+        for (int p : resolved) {
+            if (p > 0) {
+                used.add(p);
+            }
+        }
+        List<ServerSocket> held = new ArrayList<>();
+        try {
+            for (int i = 0; i < resolved.length; i++) {
+                if (resolved[i] > 0) {
+                    continue;
+                }
+                while (true) {
+                    ServerSocket ss = new ServerSocket(0);
+                    held.add(ss);
+                    int port = ss.getLocalPort();
+                    if (used.add(port)) {
+                        resolved[i] = port;
+                        break;
+                    }
+                }
+            }
+            return resolved;
+        } catch (IOException e) {
+            throw new UncheckedIOException("无法分配本地空闲端口", e);
+        } finally {
+            for (ServerSocket ss : held) {
+                try {
+                    ss.close();
+                } catch (IOException ignored) {
+                }
+            }
         }
     }
 
@@ -126,14 +216,6 @@ public final class LctConfig {
     private static String envOr(String key, String def) {
         String v = System.getenv(key);
         return (v == null || v.isEmpty()) ? def : v;
-    }
-
-    private static int envOrInt(String key, int def) {
-        try {
-            return Integer.parseInt(envOr(key, String.valueOf(def)));
-        } catch (NumberFormatException e) {
-            return def;
-        }
     }
 
     private LctConfig() {

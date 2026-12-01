@@ -37,20 +37,23 @@ exit /b !EXIT_CODE!
     if errorlevel 1 exit /b !errorlevel!
     set "JAVA_HOME=!JDK25!"
   ) else (
-    set "JAVA_HOME="
+    if defined JDK21_HOME (set "JAVA_HOME=%JDK21_HOME%") else (set "JAVA_HOME=")
   )
 
   echo === 构建 MixAuth for MC %~1 / NeoForge %~2 ===
 
-  if exist build\libs rmdir /s /q build\libs
-  if exist build\classes rmdir /s /q build\classes
+  set "MC_BUILD_DIR=build\mc-%~1"
+  set "MC_CACHE_DIR=.gradle\project-cache\mc-%~1"
 
   call gradlew.bat assemble --no-configuration-cache ^
+    --project-cache-dir "%MC_CACHE_DIR%" ^
+    -PversionedBuildDir=true ^
     -Pminecraft_version=%~1 ^
     -Pneo_version=%~2 ^
     -Pparchment_minecraft_version=%~3 ^
     -Pparchment_mappings_version=%~4 ^
-    -Pminecraft_version_range="%~5"
+    -Pminecraft_version_range="%~5" ^
+    %GRADLE_EXTRA_ARGS%
 
   if errorlevel 1 (
     set "BUILD_ERR=!errorlevel!"
@@ -62,7 +65,7 @@ exit /b !EXIT_CODE!
   mkdir dist\%~1 2>nul
 
   set "FOUND=0"
-  for %%J in (build\libs\mixauth-%~1-*.jar) do (
+  for %%J in (%MC_BUILD_DIR%\libs\mixauth-%~1-*.jar) do (
     if exist "%%J" (
       copy /y "%%J" "dist\%~1\" >nul
       echo   ^-^> %%~nxJ
@@ -70,7 +73,7 @@ exit /b !EXIT_CODE!
     )
   )
   if "!FOUND!"=="0" (
-    echo 构建 %~1 成功但未找到产物 build\libs\mixauth-%~1-*.jar
+    echo 构建 %~1 成功但未找到产物 %MC_BUILD_DIR%\libs\mixauth-%~1-*.jar
     exit /b 1
   )
 

@@ -1,9 +1,11 @@
 // ============================================================================
-// 极简 Minecraft RCON 客户端：实现认证握手与命令发送，供测试控制服务器使用。
+// 极简 Minecraft RCON 客户端：开启 TCP_NODELAY，使用哨兵包即时定界响应，
+// 并支持长连接复用，供集成测试控制服务器使用。
 // ============================================================================
 package io.github.truscdo.mixauth.loginchain;
 
 import java.io.ByteArrayOutputStream;
+import java.io.Closeable;
 import java.io.DataInputStream;
 import java.io.DataOutputStream;
 import java.io.EOFException;
@@ -11,37 +13,41 @@ import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
-import java.util.ArrayList;
-import java.util.List;
 
-public final class RconClient {
+public final class RconClient implements Closeable {
 
     private static final int TYPE_AUTH = 3;
     private static final int TYPE_AUTH_RESPONSE = 2;
     private static final int TYPE_COMMAND = 2;
-    private static final int TYPE_RESPONSE = 0;
+    private static final int TYPE_SENTINEL = 0;
 
     private final Socket socket;
     private final DataInputStream in;
     private final DataOutputStream out;
-    private final int requestId;
+    private int requestId;
 
     public RconClient(String host, int port, String password) throws IOException {
         socket = new Socket();
-        socket.connect(new InetSocketAddress(host, port), 5000);
-        socket.setSoTimeout(3000);
-        in = new DataInputStream(socket.getInputStream());
-        out = new DataOutputStream(socket.getOutputStream());
-        requestId = (int) (System.nanoTime() & 0x7fffffff) | 0x1000;
-        if (!authenticate(password)) {
-            try {
-                socket.close();
-            } catch (IOException ignored) {
+        try {
+            socket.connect(new InetSocketAddress(host, port), 5000);
+            socket.setTcpNoDelay(true);
+            socket.setSoTimeout(10_000);
+            in = new DataInputStream(socket.getInputStream());
+            out = new DataOutputStream(socket.getOutputStream());
+            if (!authenticate(password)) {
+                throw new IOException("RCON auth failed");
             }
-            throw new IOException("RCON auth failed");
+        } catch (IOException e) {
+            close();
+            throw e;
         }
     }
 
+    public boolean isOpen() {
+        return socket.isConnected() && !socket.isClosed();
+    }
+
+    @Override
     public void close() {
         try {
             socket.close();
@@ -49,86 +55,101 @@ public final class RconClient {
         }
     }
 
-    public String sendCommand(String command) throws IOException {
-        sendPacket(TYPE_COMMAND, command);
-        List<String> parts = new ArrayList<>();
-        long deadline = System.nanoTime() + 3_000_000_000L; // 3s total
-        boolean gotResponse = false;
-        while (System.nanoTime() < deadline) {
-            Packet p;
-            try {
-                p = readPacket();
-            } catch (java.net.SocketTimeoutException e) {
-                break;
+    public synchronized String sendCommand(String command) throws IOException {
+        String normalized = command == null ? "" : command.trim();
+        int cmdId = ++requestId;
+        sendPacket(cmdId, TYPE_COMMAND, command);
+        Packet first = readPacket();
+        boolean isStop = "stop".equalsIgnoreCase(normalized) || "/stop".equalsIgnoreCase(normalized);
+        if (first == null) {
+            if (isStop) {
+                return "";
             }
-            if (p == null)
-                break;
-            if (p.type == TYPE_RESPONSE && p.requestId == requestId) {
-                gotResponse = true;
-                if (!p.body.isEmpty())
-                    parts.add(p.body);
-            }
+            throw new EOFException("RCON connection closed while waiting for response");
         }
-        if (!gotResponse && parts.isEmpty())
-            return "";
-        return String.join("\n", parts) + (parts.isEmpty() ? "" : "\n");
+        if (first.requestId() != cmdId) {
+            throw new IOException("Unexpected RCON response id " + first.requestId() + ", expected " + cmdId);
+        }
+
+        StringBuilder result = new StringBuilder(first.body());
+        if (isStop) {
+            return result.toString().trim();
+        }
+
+        // 长响应可能拆分为多个分片包；收到首包后再发一个未知 type=0 的空哨兵包，
+        // 服务端会按协议原样回传对应 endId，从而无需等待 socket 超时即可立即定界。
+        // 注意：必须在收到首包后发送，不能与命令包同时连发（MC RCON 每次 read 仅处理单个请求）。
+        int endId = ++requestId;
+        sendPacket(endId, TYPE_SENTINEL, "");
+        while (true) {
+            Packet next = readPacket();
+            if (next == null) {
+                throw new EOFException("RCON connection closed before sentinel response");
+            }
+            if (next.requestId() == endId) {
+                break;
+            }
+            if (next.requestId() != cmdId) {
+                throw new IOException("Unexpected RCON response id " + next.requestId() + ", expected " + cmdId);
+            }
+            result.append(next.body());
+        }
+        return result.toString().trim();
     }
 
     private boolean authenticate(String password) throws IOException {
-        sendPacket(TYPE_AUTH, password);
+        int loginId = ++requestId;
+        sendPacket(loginId, TYPE_AUTH, password);
         while (true) {
             Packet p = readPacket();
-            if (p == null)
+            if (p == null) {
                 return false;
-            if (p.type == TYPE_AUTH_RESPONSE)
-                return p.requestId == requestId;
+            }
+            if (p.type() == TYPE_AUTH_RESPONSE) {
+                return p.requestId() != -1 && p.requestId() == loginId;
+            }
         }
     }
 
-    private void sendPacket(int type, String body) throws IOException {
+    private void sendPacket(int id, int type, String body) throws IOException {
         byte[] payload = body.getBytes(StandardCharsets.UTF_8);
         int length = 4 + 4 + payload.length + 2;
-        ByteArrayOutputStream buf = new ByteArrayOutputStream();
-        writeIntLE(buf, length);
-        writeIntLE(buf, requestId);
-        writeIntLE(buf, type);
-        buf.write(payload);
-        buf.write(0);
-        buf.write(0);
-        // single write of the whole packet: the server reads it in one read();
+        ByteArrayOutputStream buf = new ByteArrayOutputStream(length + 4);
+        DataOutputStream dos = new DataOutputStream(buf);
+        dos.writeInt(Integer.reverseBytes(length));
+        dos.writeInt(Integer.reverseBytes(id));
+        dos.writeInt(Integer.reverseBytes(type));
+        dos.write(payload);
+        dos.writeShort(0);
+        dos.flush();
+        // 一次性写入整包，避免 Nagle/分片拆包
         out.write(buf.toByteArray());
         out.flush();
     }
 
-    private void writeIntLE(ByteArrayOutputStream b, int v) {
-        b.write(v & 0xFF);
-        b.write((v >>> 8) & 0xFF);
-        b.write((v >>> 16) & 0xFF);
-        b.write((v >>> 24) & 0xFF);
-    }
-
-    private int readIntLE() throws IOException {
-        return in.readUnsignedByte()
-                | (in.readUnsignedByte() << 8)
-                | (in.readUnsignedByte() << 16)
-                | (in.readUnsignedByte() << 24);
-    }
-
     private Packet readPacket() throws IOException {
+        int length;
         try {
-            int length = readIntLE();
-            if (length < 4 || length > 65536)
-                return null;
-            int id = readIntLE();
-            int type = readIntLE();
-            int bodyLen = length - 8 - 2;
-            byte[] body = new byte[Math.max(0, bodyLen)];
-            in.readFully(body);
-            in.readShort(); // two null bytes
-            return new Packet(id, type, new String(body, StandardCharsets.UTF_8));
+            length = Integer.reverseBytes(in.readInt());
         } catch (EOFException e) {
             return null;
         }
+        if (length < 10 || length > 1024 * 1024) {
+            throw new IOException("Invalid RCON packet length: " + length);
+        }
+        int id = Integer.reverseBytes(in.readInt());
+        int type = Integer.reverseBytes(in.readInt());
+        int payloadLen = length - 8;
+        if (payloadLen > 0) {
+            byte[] payloadBytes = new byte[payloadLen];
+            in.readFully(payloadBytes);
+            int realLen = payloadLen;
+            while (realLen > 0 && payloadBytes[realLen - 1] == 0) {
+                realLen--;
+            }
+            return new Packet(id, type, new String(payloadBytes, 0, realLen, StandardCharsets.UTF_8));
+        }
+        return new Packet(id, type, "");
     }
 
     record Packet(int requestId, int type, String body) {

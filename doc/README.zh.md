@@ -136,7 +136,7 @@ auto_detect_player_language = true
 ## 构建打包
 
 ```powershell
-./build-matrix.bat
+./matrix-build.bat
 ```
 
 构建产物默认输出到 `dist/<mc>/`。

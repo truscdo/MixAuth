@@ -1,31 +1,24 @@
 // ============================================================================
-// 登录链集成测试基类（PER_CLASS）：统一管理服务器、mock sessionserver 与
-// MCProtocolLib 客户端会话的完整生命周期。
+// 登录链集成测试基类（PER_CLASS）：通过 SharedLoginServerExtension 在套件级
+// 共享管理服务器、mock sessionserver 与 MCProtocolLib 客户端会话生命周期。
 //
-//   @BeforeAll  构建/准备服务器运行目录（可跳过构建）
-//               → 启动 mock（在线预检层）→ 启动服务器 → 等待就绪 → RCON 探活
-//   每个 @Test  切换 mock 响应模式 → 启动客户端 → 客户端/服务器双通道断言
-//   @AfterAll   RCON 停服 → jstack 采样 → 兜底强杀 → 停止 mock
-//               → 归档日志到 build/reports/integrationTest/artifacts/<类名>/
+//   BeforeAllCallback  首个有效测试类启动 mock + 服务器 → 后续同配置类直接复用
+//   每个 @Test         切换 mock 响应模式 → 启动客户端 → 客户端/服务器双通道断言
+//   套件结束 Closeable  RCON 停服 → jstack 采样 → 兜底强杀 → 停止 mock
+//                      → 统一归档 1 份日志到 artifacts/shared-server/
 //
 // 约定：
 //   - 某类所有 @Test 均 @Disabled 时，不启动服务器，直接整体跳过。
 // ============================================================================
 package io.github.truscdo.mixauth.loginchain;
 
-import org.junit.jupiter.api.AfterAll;
-import org.junit.jupiter.api.BeforeAll;
-import org.junit.jupiter.api.Disabled;
-import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
+import org.junit.jupiter.api.extension.ExtendWith;
 
-import java.io.IOException;
-import java.lang.reflect.Method;
-import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.util.List;
 
+@ExtendWith(SharedLoginServerExtension.class)
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 public abstract class LoginChainITBase {
 
@@ -43,116 +36,11 @@ public abstract class LoginChainITBase {
     protected IntegrationServerManager server;
     protected MockServerManager mock;
     protected Path serverLog;
-    private String scenarioName;
-    private boolean skipArchive;
 
-    @BeforeAll
-    void setupL3() throws IOException, InterruptedException {
-        scenarioName = getClass().getSimpleName();
-        if (allTestsDisabled()) {
-            skipArchive = true;
-            Processes.log("=== " + scenarioName + ": all tests @Disabled - skipping server startup ===");
-            return;
-        }
-        try {
-            server = new IntegrationServerManager();
-            if (!LctConfig.NO_BUILD) {
-                if (!server.build()) {
-                    throw new RuntimeException(
-                            "gradle prepareServerRun/classes failed (see " + LctConfig.BUILD_DIR + "/gradle-run.log)");
-                }
-            } else {
-                Processes.log("skip build");
-            }
-            LoginChainRunDir.prepare(LctConfig.TRUSTED);
-            if (useMock()) {
-                mock = new MockServerManager();
-                if (!mock.start())
-                    throw new RuntimeException("mock startup failed");
-            }
-            if (!server.start(useMock()))
-                throw new RuntimeException("server startup failed");
-            if (!server.waitReady())
-                throw new RuntimeException("server not ready within 180s");
-            if (!server.rconProbe())
-                throw new RuntimeException("RCON not ready within 15s");
-            serverLog = LoginChainRunDir.serverLog();
-            Processes.log("=== " + scenarioName + " ready ===");
-        } catch (IOException | RuntimeException e) {
-            shutdown();
-            throw e;
-        }
-    }
-
-    @AfterAll
-    void teardownL3() {
-        shutdown();
-    }
-
-    // ---- lifecycle helpers ----
-
-    private void shutdown() {
-        try {
-            if (server != null)
-                server.stop();
-        } catch (Exception e) {
-            Processes.log("  stop server error: " + e);
-        }
-        try {
-            if (mock != null)
-                mock.stop();
-        } catch (Exception e) {
-            Processes.log("  stop mock error: " + e);
-        }
-        if (!skipArchive)
-            archiveCurrentLogs();
-    }
-
-    private boolean allTestsDisabled() {
-        // getMethods() 只返回 public 方法；改用 getDeclaredMethods() 沿继承链
-        // 扫描，避免把包级（非 public）的 @Test 方法误判为「全部禁用」。
-        Class<?> c = getClass();
-        while (c != null && c != Object.class) {
-            for (Method m : c.getDeclaredMethods()) {
-                if (m.isAnnotationPresent(Test.class) && !m.isAnnotationPresent(Disabled.class))
-                    return false;
-            }
-            c = c.getSuperclass();
-        }
-        return true;
-    }
-
-    /** 场景结束后把服务器与客户端日志归档到报告目录，作为失败时的现场证据。 */
-    private void archiveCurrentLogs() {
-        try {
-            Path dest = LctConfig.ARTIFACTS_DIR.resolve(scenarioName);
-            Files.createDirectories(dest);
-            Path latest = LoginChainRunDir.serverLog();
-            if (Files.exists(latest)) {
-                Files.copy(latest, dest.resolve("latest.log"), StandardCopyOption.REPLACE_EXISTING);
-            }
-            Path outStd = LoginChainRunDir.serverOut();
-            if (Files.exists(outStd)) {
-                Files.copy(outStd, dest.resolve("server-stdout.log"), StandardCopyOption.REPLACE_EXISTING);
-            }
-            Path clientDir = LoginChainRunDir.clientBase();
-            if (Files.exists(clientDir)) {
-                try (var walk = Files.walk(clientDir)) {
-                    walk.filter(Files::isRegularFile)
-                            .filter(p -> p.toString().endsWith(".out.log"))
-                            .forEach(p -> {
-                                try {
-                                    Files.copy(p, dest.resolve(p.getFileName().toString()),
-                                            StandardCopyOption.REPLACE_EXISTING);
-                                } catch (IOException ignored) {
-                                }
-                            });
-                }
-            }
-            Processes.log("  artifacts archived: " + dest);
-        } catch (IOException e) {
-            Processes.log("  artifact archive skipped: " + e);
-        }
+    void bindSharedHandle(SharedLoginServerExtension.SharedLoginHandle handle) {
+        this.server = handle.server();
+        this.mock = handle.mock();
+        this.serverLog = handle.serverLog();
     }
 
     // ---- 断言失败消息构造：附带客户端/服务器日志尾部，便于定位 ----

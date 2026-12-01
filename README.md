@@ -136,7 +136,7 @@ Additional notes:
 ## Build
 
 ```powershell
-./build-matrix.bat
+./matrix-build.bat
 ```
 
 Build artifacts are written to `dist/<mc>/` by default.
