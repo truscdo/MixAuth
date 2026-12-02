@@ -6,9 +6,9 @@ Añade autenticación de inicio de sesión a los servidores de NeoForge que se e
 
 Características principales:
 
-- Distingue automáticamente entre jugadores premium y jugadores offline.
-- Autentica a los jugadores premium mediante Mojang, incluso en un servidor en modo offline.
-- Los jugadores offline deben registrarse o iniciar sesión antes de poder moverse, interactuar, chatear o ver su inventario real.
+- Distingue automáticamente entre jugadores premium y jugadores offline durante el handshake de inicio de sesión.
+- Para los jugadores premium, este mod ofrece en un servidor en modo offline la misma experiencia de inicio de sesión y seguridad de verificación de cuenta que en un servidor en modo en línea.
+- Para los jugadores offline, ofrece registro e inicio de sesión estándar con contraseña: antes de la autenticación restringe el movimiento, bloquea las interacciones y el chat y oculta el inventario real, a la vez que proporciona almacenamiento seguro de contraseñas, protección contra fuerza bruta e inicio de sesión sin contraseña por tiempo limitado.
 
 ## Entorno
 
@@ -28,14 +28,14 @@ Cada archivo JAR está orientado a su versión específica de Minecraft.
 
 ### 1. Selección automática del modo de inicio de sesión
 
-- Cuando un jugador se une por primera vez, el mod determina automáticamente si debe usar el modo en línea o el modo offline y guarda el resultado en la lista de jugadores conocidos.
+- Cuando un jugador se une por primera vez, el mod determina automáticamente si debe usar el modo en línea o el modo offline y guarda el resultado en la lista de jugadores conocidos. Este paso se realiza durante el handshake al unirse al servidor, de forma imperceptible para el jugador.
 - En los inicios de sesión posteriores, el mod selecciona el modo de inicio de sesión según esa lista. Los jugadores premium se autentican durante el handshake, mientras que los jugadores offline se registran o inician sesión dentro del servidor.
 - Los administradores pueden usar `auth remove <UUID|nombreDeUsuario>` para eliminar todos los datos almacenados de un jugador: su entrada en la lista de jugadores conocidos, su contraseña offline, sus registros de bloqueo y sus registros de inicio sin contraseña. La próxima vez que se una, el mod lo tratará como un jugador nuevo.
 
 ### 2. Autenticación de jugadores premium
 
-- Durante el inicio de sesión, el mod inicia el handshake en modo en línea y verifica la sesión del jugador con Mojang.
-- Una vez verificado, el jugador entra con su identidad de cuenta autenticada, igual que en un servidor en modo en línea.
+- Cuando un jugador se conecta al servidor, el mod inicia activamente el handshake en modo en línea y verifica la sesión del jugador con Mojang durante la fase de handshake.
+- Si la verificación tiene éxito, el jugador entra con su identidad de cuenta autenticada; si falla, se rechaza su conexión al servidor, ofreciendo la misma experiencia que un servidor en modo en línea.
 - Los jugadores premium autenticados utilizan su UUID de modo en línea en lugar del UUID generado por el servidor en modo offline. Esto permite que los mods que dependen de UUID en línea, como Figura y FTB Chunks, así como las skins oficiales de la cuenta, funcionen correctamente.
 
 ### 3. Registro e inicio de sesión con contraseña para jugadores offline
@@ -63,7 +63,7 @@ Hasta que un jugador offline se registre o inicie sesión, permanece en estado d
 ### 6. Mecanismos de seguridad
 
 - **Almacenamiento con hash BCrypt con sal**: Las contraseñas offline se guardan en la base de datos como hashes BCrypt con sal, nunca en texto plano. Cada hash usa una sal aleatoria nueva. El factor de coste es configurable y por defecto es 12.
-- **Límites de longitud de contraseña**: El registro, el cambio de contraseña y la asignación de contraseñas por administradores aplican las mismas comprobaciones de longitud mínima y máxima. También se rechazan las contraseñas que superen los 72 bytes al codificarse en UTF-8 para mantenerse dentro del límite de entrada de BCrypt.
+- **Límites de longitud de contraseña**: El registro, el cambio de contraseña y la asignación de contraseñas por administradores aplican las mismas comprobaciones de longitud mínima y máxima.
 - **Lista negra de contraseñas**: Las contraseñas débiles comunes incluidas en la lista negra se rechazan mediante coincidencia sin distinguir mayúsculas de minúsculas. El archivo de lista negra se crea automáticamente en el primer inicio y los administradores pueden editarlo directamente con una contraseña por línea.
 - **Límites de intentos de inicio de sesión y bloqueos temporales**: Al alcanzar el número máximo de intentos de contraseña incorrectos durante una misma sesión pendiente de inicio de sesión, se desconecta al jugador y se bloquea temporalmente el inicio de sesión offline para esa cuenta, limitando los intentos repetidos. Tanto el límite de intentos como la duración del bloqueo son configurables.
 - **Tiempo de espera de inicio de sesión**: Los jugadores offline registrados deben iniciar sesión dentro del límite de tiempo configurado o serán desconectados, evitando que permanezcan indefinidamente en estado pendiente de autenticación.

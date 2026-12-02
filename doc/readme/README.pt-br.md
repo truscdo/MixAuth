@@ -6,9 +6,9 @@ Adiciona autenticação de login para servidores NeoForge executados em modo off
 
 Principais recursos:
 
-- Distingue automaticamente entre jogadores premium e offline.
-- Autentica jogadores premium pela Mojang, mesmo em um servidor em modo offline.
-- Jogadores offline precisam se registrar ou fazer login antes de poder se mover, interagir, conversar no chat ou ver seu inventário real.
+- Distingue automaticamente entre jogadores premium e offline durante o handshake de login.
+- Para jogadores premium, este mod oferece em um servidor em modo offline a mesma experiência de login e segurança na verificação de conta de um servidor em modo online.
+- Para jogadores offline, oferece registro e login padrão com senha: antes da autenticação, restringe o movimento, bloqueia interações e chat e oculta o inventário real, além de oferecer armazenamento seguro de senhas, proteção contra força bruta e login sem senha por tempo limitado.
 
 ## Ambiente
 
@@ -28,14 +28,14 @@ Cada JAR é direcionado à sua versão específica do Minecraft.
 
 ### 1. Seleção Automática do Modo de Login
 
-- Quando um jogador entra pela primeira vez, o mod determina automaticamente se deve usar o modo online ou offline e registra o resultado na lista de jogadores conhecidos.
+- Quando um jogador entra pela primeira vez, o mod determina automaticamente se deve usar o modo online ou offline e registra o resultado na lista de jogadores conhecidos. Essa etapa ocorre durante o handshake ao entrar no servidor, sem que o jogador perceba.
 - Nos logins seguintes, o mod seleciona o modo de login com base nessa lista. Jogadores premium são autenticados durante o handshake, enquanto jogadores offline se registram ou fazem login no servidor.
 - Administradores podem usar `auth remove <UUID|nomeDeUsuário>` para excluir todos os dados armazenados de um jogador: seu registro na lista de jogadores conhecidos, senha offline, registros de bloqueio e registros de login sem senha. Na próxima vez que entrar, o mod o tratará como um jogador novo.
 
 ### 2. Autenticação de Jogadores Premium
 
-- Durante o login, o mod inicia o handshake em modo online e verifica a sessão do jogador com a Mojang.
-- Após verificado, o jogador entra com sua identidade de conta autenticada, exatamente como faria em um servidor em modo online.
+- Quando um jogador se conecta ao servidor, o mod inicia ativamente o handshake em modo online e verifica a sessão do jogador com a Mojang durante a fase de handshake.
+- Se a verificação for bem-sucedida, o jogador entra com sua identidade de conta autenticada; se falhar, o jogador é impedido de entrar no servidor, oferecendo a mesma experiência de um servidor em modo online.
 - Jogadores premium autenticados usam seu UUID do modo online em vez de um UUID gerado pelo servidor em modo offline. Isso permite que mods que dependem de UUIDs do modo online, como Figura e FTB Chunks, além das skins oficiais da conta, funcionem corretamente.
 
 ### 3. Registro e Login por Senha para Jogadores Offline
@@ -63,7 +63,7 @@ Até que um jogador offline se registre ou faça login, ele permanece em estado 
 ### 6. Mecanismos de Segurança
 
 - **Armazenamento de senha com BCrypt e salt**: Senhas offline são armazenadas no banco de dados como hashes BCrypt com salt, nunca em texto simples. Cada hash usa um novo salt aleatório. O fator de custo é configurável e o padrão é 12.
-- **Limites de comprimento de senha**: O registro, a alteração de senha e a definição de senha por administradores aplicam as mesmas verificações de tamanho mínimo e máximo. Senhas que excedam 72 bytes quando codificadas em UTF-8 também são rejeitadas para respeitar o limite de entrada do BCrypt.
+- **Limites de comprimento de senha**: O registro, a alteração de senha e a definição de senha por administradores aplicam as mesmas verificações de tamanho mínimo e máximo.
 - **Lista negra de senhas**: Senhas fracas comuns listadas na lista negra são rejeitadas usando correspondência que não diferencia maiúsculas de minúsculas. O arquivo da lista negra é criado automaticamente na primeira inicialização e os administradores podem editá-lo diretamente com uma senha por linha.
 - **Limites de tentativas de login e bloqueios temporários**: Atingir o número máximo de tentativas de senha incorretas durante uma única sessão pendente desconecta o jogador e bloqueia temporariamente o login offline dessa conta, limitando tentativas repetidas. Tanto o limite de tentativas quanto a duração do bloqueio são configuráveis.
 - **Tempo limite de login**: Jogadores offline registrados devem fazer login dentro do tempo limite configurado ou serão desconectados, evitando que permaneçam indefinidamente no estado de autenticação pendente.
