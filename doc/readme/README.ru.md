@@ -153,4 +153,10 @@ auto_detect_player_language = true
 ./matrix-build.bat
 ```
 
-Артефакты сборки по умолчанию сохраняются в `dist/<mc>/`.
+В Linux / macOS:
+
+```bash
+./matrix-build.sh
+```
+
+Артефакты сборки по умолчанию сохраняются в `dist/`.

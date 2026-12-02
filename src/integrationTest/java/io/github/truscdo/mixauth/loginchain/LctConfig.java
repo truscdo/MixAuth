@@ -45,7 +45,7 @@ public final class LctConfig {
                 if (line.isEmpty() || line.startsWith("#"))
                     continue;
                 String[] p = line.split("\\|", -1);
-                if (p.length != 5)
+                if (p.length < 5)
                     continue;
                 m.put(p[0], new Version(p[1], p[2], p[3], p[4]));
             }

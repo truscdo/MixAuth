@@ -153,4 +153,10 @@ Notas adicionales:
 ./matrix-build.bat
 ```
 
-Los artefactos compilados se guardan en `dist/<mc>/` por defecto.
+En Linux / macOS:
+
+```bash
+./matrix-build.sh
+```
+
+Los artefactos compilados se guardan en `dist/` por defecto.

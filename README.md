@@ -153,4 +153,10 @@ Additional notes:
 ./matrix-build.bat
 ```
 
-Build artifacts are written to `dist/<mc>/` by default.
+On Linux / macOS:
+
+```bash
+./matrix-build.sh
+```
+
+Build artifacts are written to `dist/` by default.

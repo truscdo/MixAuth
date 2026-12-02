@@ -129,8 +129,8 @@ if %JOBS% GTR 1 goto :run_parallel
 :run_serial
 set "MATCHED=0"
 set "EXIT_CODE=0"
-for /f "usebackq eol=# tokens=1-5 delims=|" %%a in ("%~dp0version-matrix.txt") do (
-  call :it %%a %%b %%c %%d "%%e"
+for /f "usebackq eol=# tokens=1-6 delims=|" %%a in ("%~dp0version-matrix.txt") do (
+  call :it %%a %%b %%c %%d "%%e" %%f
   if errorlevel 1 (
     set "EXIT_CODE=!errorlevel!"
     goto :abort
@@ -157,7 +157,7 @@ if defined MOCK_PORT (
 )
 if not defined LCT_SERVER_CPUS set "LCT_SERVER_CPUS=2"
 set "VERSIONS="
-for /f "usebackq eol=# tokens=1-5 delims=|" %%a in ("%~dp0version-matrix.txt") do (
+for /f "usebackq eol=# tokens=1-6 delims=|" %%a in ("%~dp0version-matrix.txt") do (
   if defined VERSIONS (
     set "VERSIONS=!VERSIONS!,%%a"
   ) else (
@@ -224,13 +224,12 @@ exit /b !EXIT_CODE!
   if not "%ONLY%"=="" if not "%ONLY%"=="%~1" goto :eof
   set "MATCHED=1"
 
-  if "%~1"=="26.1.2" (set "NEED_JDK25=1") else if "%~1"=="26.2" (set "NEED_JDK25=1") else if "%~1"=="26.3" (set "NEED_JDK25=1") else (set "NEED_JDK25=0")
-  if "!NEED_JDK25!"=="1" (
+  if "%~6"=="25" (
     call :resolve-jdk25
     if errorlevel 1 exit /b !errorlevel!
     set "JAVA_HOME=!JDK25!"
   ) else (
-    if defined JDK21_HOME (set "JAVA_HOME=%JDK21_HOME%") else (set "JAVA_HOME=")
+    if defined JDK21_HOME (set "JAVA_HOME=%JDK21_HOME%") else (set "JAVA_HOME=%ORIG_JAVA_HOME%")
   )
 
   echo === integrationTest (%LAYER%) for MC %~1 / NeoForge %~2 ===
@@ -269,7 +268,7 @@ exit /b !EXIT_CODE!
     findstr /c:"JAVA_VERSION=""25" "%ORIG_JAVA_HOME%\release" >nul 2>nul && set "JDK25=%ORIG_JAVA_HOME%"
   )
   if not defined JDK25 (
-    for %%D in ("%ProgramFiles%\Java\jdk-25*" "%ProgramFiles%\Eclipse Adoptium\jdk-25*" "%ProgramFiles%\Microsoft\jdk-25*" "%LOCALAPPDATA%\Programs\Eclipse Adoptium\jdk-25*" "%LOCALAPPDATA%\Programs\Microsoft\jdk-25*") do (
+    for /d %%D in ("%ProgramFiles%\Java\jdk-25*" "%ProgramFiles%\Eclipse Adoptium\jdk-25*" "%ProgramFiles%\Microsoft\jdk-25*" "%LOCALAPPDATA%\Programs\Eclipse Adoptium\jdk-25*" "%LOCALAPPDATA%\Programs\Microsoft\jdk-25*") do (
       if not defined JDK25 if exist "%%~D\bin\java.exe" set "JDK25=%%~D"
     )
   )

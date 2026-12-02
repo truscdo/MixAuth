@@ -153,4 +153,10 @@ auto_detect_player_language = true
 ./matrix-build.bat
 ```
 
-构建产物默认输出到 `dist/<mc>/`。
+Linux / macOS：
+
+```bash
+./matrix-build.sh
+```
+
+构建产物默认输出到 `dist/`。

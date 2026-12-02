@@ -201,17 +201,18 @@ resolve_jdk25() {
 MATCHED=0
 
 it() {
-  local mc="$1" neo="$2" pmc="$3" pmap="$4" mrange="$5"
+  local mc="$1" neo="$2" pmc="$3" pmap="$4" mrange="$5" java_ver="$6"
   if [[ -n "$ONLY" && "$ONLY" != "$mc" ]]; then return 0; fi
   MATCHED=1
 
-  # 26.1 起 Minecraft 使用 Java 25，Gradle 守护进程须以 JDK 25 运行；
-  # 其余版本优先使用 JDK21_HOME，否则沿用系统默认 JDK。
-  if [[ "$mc" == "26.1.2" || "$mc" == "26.2" || "$mc" == "26.3" ]]; then
+  # 按 version-matrix.txt 的 java 列切换 Gradle 守护进程 JDK（25 需 JDK25_HOME；其余优先 JDK21_HOME，其次初始 JAVA_HOME）。
+  if [[ "$java_ver" == "25" ]]; then
     resolve_jdk25
     export JAVA_HOME="$JDK25"
   elif [[ -n "${JDK21_HOME:-}" ]]; then
     export JAVA_HOME="$JDK21_HOME"
+  elif [[ -n "$ORIG_JAVA_HOME" ]]; then
+    export JAVA_HOME="$ORIG_JAVA_HOME"
   else
     unset JAVA_HOME 2>/dev/null || true
   fi
@@ -243,9 +244,9 @@ run_parallel() {
   export LCT_SERVER_CPUS="${LCT_SERVER_CPUS:-2}"
 
   local versions=()
-  local mc neo pmc pmap mrange
-  while IFS='|' read -r mc neo pmc pmap mrange || [[ -n "$mc" ]]; do
-    mrange="${mrange%$'\r'}"
+  local mc neo pmc pmap mrange java_ver
+  while IFS='|' read -r mc neo pmc pmap mrange java_ver || [[ -n "$mc" ]]; do
+    mc="${mc%$'\r'}"
     [[ "$mc" == \#* || -z "$mc" ]] && continue
     versions+=("$mc")
   done < version-matrix.txt
@@ -399,11 +400,16 @@ if [[ -z "$ONLY" && $JOBS -gt 1 ]]; then
   exit 0
 fi
 
-# 版本矩阵单一数据源：version-matrix.txt（mc|neo|parchmentMc|parchmentMap|mcRange）
-while IFS='|' read -r mc neo pmc pmap mrange || [[ -n "$mc" ]]; do
+# 版本矩阵单一数据源：version-matrix.txt（mc|neo|parchmentMc|parchmentMap|mcRange|java）
+while IFS='|' read -r mc neo pmc pmap mrange java_ver || [[ -n "$mc" ]]; do
+  mc="${mc%$'\r'}"
+  neo="${neo%$'\r'}"
+  pmc="${pmc%$'\r'}"
+  pmap="${pmap%$'\r'}"
   mrange="${mrange%$'\r'}"
+  java_ver="${java_ver%$'\r'}"
   [[ "$mc" == \#* || -z "$mc" ]] && continue
-  it "$mc" "$neo" "$pmc" "$pmap" "$mrange"
+  it "$mc" "$neo" "$pmc" "$pmap" "$mrange" "$java_ver"
 done < version-matrix.txt
 
 if [[ -n "$ONLY" && "$MATCHED" -eq 0 ]]; then

@@ -121,9 +121,9 @@ gradlew.bat integrationTest -Plct.layer=online -Pminecraft_version=1.21.5 ^
 | 26.3 | `26.3` | `26.3.0.6-beta` |
 
 > 26.1 起无需 Parchment（官方参数名可用），`-Pparchment_*` 传占位符 `-`；
-> 26.1.2/26.2/26.3 需 JDK 25，`matrix-it.bat` / `matrix-build.bat` 自动解析：
+> 各版本的 JDK 主版本由 `version-matrix.txt` 第 6 列（`java`）指定，需 JDK 25 的版本由 `matrix-it.*` / `matrix-build.*` 自动解析：
 > `JDK25_HOME` 环境变量优先，其次 `JAVA_HOME`（须为 25），再自动探测常见安装位置。
-> 版本矩阵以根目录 `version-matrix.txt` 为单一数据源（`matrix-build.bat` / `matrix-it.bat` / `matrix-it.sh` / `LctConfig.java` 均从此读取）。
+> 版本矩阵以根目录 `version-matrix.txt` 为单一数据源（`matrix-build.bat` / `matrix-build.sh` / `matrix-it.bat` / `matrix-it.sh` / `LctConfig.java` / `.github/workflows/release.yml` 均从此读取）。
 
 ---
 
