@@ -1,6 +1,6 @@
-# Offline-Mode Login Mod
+# MixAuth
 
-中文文档见 [doc/README.zh.md](doc/README.zh.md)。
+English | [简体中文](doc/readme/README.zh.md) | [Español](doc/readme/README.es.md) | [Português (Brasil)](doc/readme/README.pt-br.md) | [Русский](doc/readme/README.ru.md)
 
 Adds login authentication to NeoForge servers running in offline mode.
 
@@ -9,6 +9,20 @@ Main features:
 - Automatically distinguishes between premium and offline players.
 - Authenticates premium players through Mojang, even on an offline-mode server.
 - Offline players must register or log in before they can move, interact, chat, or view their real inventory.
+
+## Environment
+
+Each JAR targets its specific Minecraft version.
+
+| Minecraft | NeoForge | Java |
+| --- | --- | --- |
+| `1.21.1` | `21.1.1+` | `21+` |
+| `1.21.5` | `21.5.98+` | `21+` |
+| `1.21.8` | `21.8.54+` | `21+` |
+| `1.21.11` | `21.11.45+` | `21+` |
+| `26.1.2` | `26.1.2.71+` | `25+` |
+| `26.2` | `26.2.0.57+` | `25+` |
+| `26.3` | `26.3.0.6-beta+` | `25+` |
 
 ## Features
 

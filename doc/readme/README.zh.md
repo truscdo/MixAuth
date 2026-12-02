@@ -1,6 +1,6 @@
-# 离线模式登录 Mod
+# MixAuth
 
-For the English documentation, see [README.md](../README.md).
+[English](../../README.md) | 简体中文 | [Español](README.es.md) | [Português (Brasil)](README.pt-br.md) | [Русский](README.ru.md)
 
 为 NeoForge 离线模式服务器提供认证登录能力。
 
@@ -9,6 +9,20 @@ For the English documentation, see [README.md](../README.md).
 - 自动分辨正版和离线玩家。
 - 正版玩家可以在离线服中走 Mojang 正版校验。
 - 离线玩家需先注册或登录，之后才能移动、交互、聊天和查看真实背包。
+
+## 运行环境
+
+按游戏版本分别提供适配构建，每个 JAR 仅适配对应的 Minecraft 版本。
+
+| Minecraft | NeoForge | Java |
+| --- | --- | --- |
+| `1.21.1` | `21.1.1+` | `21+` |
+| `1.21.5` | `21.5.98+` | `21+` |
+| `1.21.8` | `21.8.54+` | `21+` |
+| `1.21.11` | `21.11.45+` | `21+` |
+| `26.1.2` | `26.1.2.71+` | `25+` |
+| `26.2` | `26.2.0.57+` | `25+` |
+| `26.3` | `26.3.0.6-beta+` | `25+` |
 
 ## 详细功能介绍
 
@@ -30,7 +44,7 @@ For the English documentation, see [README.md](../README.md).
 - 已注册的离线玩家可使用 `login <密码>` 登录。
 - 已进入游戏的玩家可使用 `auth changepassword <密码> <确认密码>` 修改自己的离线密码。
 
-### 4. 离线玩家登免密登录窗口
+### 4. 离线玩家免密登录窗口
 
 - 已注册的离线玩家在成功登录后，会记录一次“账号 UUID + IP”的可信登录记录。
 - 在配置的时间窗口内，若同一 UUID 继续从同一 IP 登录，可直接跳过密码输入，时间窗口设置为0可以禁止免密登录。

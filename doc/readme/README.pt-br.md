@@ -1,0 +1,156 @@
+# MixAuth
+
+[English](../../README.md) | [简体中文](README.zh.md) | [Español](README.es.md) | Português (Brasil) | [Русский](README.ru.md)
+
+Adiciona autenticação de login para servidores NeoForge executados em modo offline.
+
+Principais recursos:
+
+- Distingue automaticamente entre jogadores premium e offline.
+- Autentica jogadores premium pela Mojang, mesmo em um servidor em modo offline.
+- Jogadores offline precisam se registrar ou fazer login antes de poder se mover, interagir, conversar no chat ou ver seu inventário real.
+
+## Ambiente
+
+Cada JAR é direcionado à sua versão específica do Minecraft.
+
+| Minecraft | NeoForge | Java |
+| --- | --- | --- |
+| `1.21.1` | `21.1.1+` | `21+` |
+| `1.21.5` | `21.5.98+` | `21+` |
+| `1.21.8` | `21.8.54+` | `21+` |
+| `1.21.11` | `21.11.45+` | `21+` |
+| `26.1.2` | `26.1.2.71+` | `25+` |
+| `26.2` | `26.2.0.57+` | `25+` |
+| `26.3` | `26.3.0.6-beta+` | `25+` |
+
+## Recursos
+
+### 1. Seleção Automática do Modo de Login
+
+- Quando um jogador entra pela primeira vez, o mod determina automaticamente se deve usar o modo online ou offline e registra o resultado na lista de jogadores conhecidos.
+- Nos logins seguintes, o mod seleciona o modo de login com base nessa lista. Jogadores premium são autenticados durante o handshake, enquanto jogadores offline se registram ou fazem login no servidor.
+- Administradores podem usar `auth remove <UUID|nomeDeUsuário>` para excluir todos os dados armazenados de um jogador: seu registro na lista de jogadores conhecidos, senha offline, registros de bloqueio e registros de login sem senha. Na próxima vez que entrar, o mod o tratará como um jogador novo.
+
+### 2. Autenticação de Jogadores Premium
+
+- Durante o login, o mod inicia o handshake em modo online e verifica a sessão do jogador com a Mojang.
+- Após verificado, o jogador entra com sua identidade de conta autenticada, exatamente como faria em um servidor em modo online.
+- Jogadores premium autenticados usam seu UUID do modo online em vez de um UUID gerado pelo servidor em modo offline. Isso permite que mods que dependem de UUIDs do modo online, como Figura e FTB Chunks, além das skins oficiais da conta, funcionem corretamente.
+
+### 3. Registro e Login por Senha para Jogadores Offline
+
+- Jogadores offline não registrados podem usar `register <senha> <confirmarSenha>` para se registrar ao entrar pela primeira vez.
+- Jogadores offline registrados podem usar `login <senha>` para fazer login.
+- Jogadores que já estão no jogo podem usar `auth changepassword <senha> <confirmarSenha>` para alterar sua senha offline.
+
+### 4. Janela de Login Sem Senha para Jogadores Offline
+
+- Depois que um jogador offline registrado faz login com sucesso, o mod salva um registro de login confiável para a combinação do UUID da conta com o endereço IP.
+- O jogador pode entrar novamente sem digitar uma senha se usar o mesmo UUID e endereço IP dentro da janela de tempo configurada. Defina a janela como `0` para desativar o login sem senha.
+- Proteção contra colisão de IP: se um endereço IP estiver associado a múltiplos UUIDs dentro dessa janela, todos esses UUIDs perdem a elegibilidade para login sem senha e passam a exigir uma senha.
+
+### 5. Restrições Antes da Autenticação de Jogadores Offline
+
+Até que um jogador offline se registre ou faça login, ele permanece em estado de autenticação pendente. Durante esse período, o mod:
+
+- Muda o jogador para o modo espectador.
+- Trava o jogador em sua posição atual e aplica continuamente o efeito de Cegueira.
+- Envia uma visualização de inventário vazia para ocultar o conteúdo real do inventário.
+- Bloqueia chat, ataques, interação com blocos, abertura de contêineres, descarte de itens e outras ações de jogo.
+- Permite apenas os comandos de autenticação `register` e `login`.
+
+### 6. Mecanismos de Segurança
+
+- **Armazenamento de senha com BCrypt e salt**: Senhas offline são armazenadas no banco de dados como hashes BCrypt com salt, nunca em texto simples. Cada hash usa um novo salt aleatório. O fator de custo é configurável e o padrão é 12.
+- **Limites de comprimento de senha**: O registro, a alteração de senha e a definição de senha por administradores aplicam as mesmas verificações de tamanho mínimo e máximo. Senhas que excedam 72 bytes quando codificadas em UTF-8 também são rejeitadas para respeitar o limite de entrada do BCrypt.
+- **Lista negra de senhas**: Senhas fracas comuns listadas na lista negra são rejeitadas usando correspondência que não diferencia maiúsculas de minúsculas. O arquivo da lista negra é criado automaticamente na primeira inicialização e os administradores podem editá-lo diretamente com uma senha por linha.
+- **Limites de tentativas de login e bloqueios temporários**: Atingir o número máximo de tentativas de senha incorretas durante uma única sessão pendente desconecta o jogador e bloqueia temporariamente o login offline dessa conta, limitando tentativas repetidas. Tanto o limite de tentativas quanto a duração do bloqueio são configuráveis.
+- **Tempo limite de login**: Jogadores offline registrados devem fazer login dentro do tempo limite configurado ou serão desconectados, evitando que permaneçam indefinidamente no estado de autenticação pendente.
+- **Invalidação de registros de login sem senha**: Alterar uma senha offline ou ter a senha redefinida por um administrador limpa os registros de login confiáveis existentes do jogador, impedindo que esses registros sejam reutilizados para login sem senha.
+
+## Configuração
+
+### Arquivo de Configuração
+
+- O arquivo de configuração está localizado em `config/mixauth-server.toml`.
+- O NeoForge carrega esse arquivo a partir do diretório global `config/` usando suas regras de configuração `COMMON`.
+- Recomendamos reiniciar o servidor após alterar a configuração para garantir que todos os ajustes de autenticação atualizados entrem em vigor.
+
+### Configuração Padrão
+
+```toml
+[database]
+path = "mixauth/mixauth"
+
+[offline_login]
+max_login_attempts = 3
+temporary_block_minutes = 5
+trusted_login_window_hours = 24
+login_timeout_minutes = 5
+prompt_interval_seconds = 5
+bcrypt_cost = 12
+min_password_length = 1
+max_password_length = 72
+password_blacklist_path = "mixauth/password_blacklist.txt"
+
+[online_validation]
+connect_timeout_seconds = 10
+request_timeout_seconds = 10
+pending_handshake_ttl_seconds = 120
+
+[localization]
+default_language = "en_us"
+auto_detect_player_language = true
+```
+
+### Principais Opções de Configuração
+
+| Opção | Descrição |
+| --- | --- |
+| `database.path` | Caminho base para o banco de dados H2. Caminhos relativos são resolvidos em relação ao diretório raiz do servidor. O padrão cria `mixauth/mixauth.mv.db`. |
+| `offline_login.max_login_attempts` | Número máximo de tentativas de senha incorretas permitidas a cada vez que um jogador aguarda login. |
+| `offline_login.temporary_block_minutes` | Duração do bloqueio temporário aplicado ao atingir o número máximo de tentativas de senha incorretas. |
+| `offline_login.trusted_login_window_hours` | Janela de login sem senha para o mesmo UUID e endereço IP. |
+| `offline_login.login_timeout_minutes` | Tempo limite para que um jogador offline registrado faça login enquanto aguarda autenticação. |
+| `offline_login.prompt_interval_seconds` | Intervalo entre avisos repetidos de registro ou login enquanto aguarda autenticação. |
+| `offline_login.bcrypt_cost` | Fator de custo do BCrypt usado para gerar o hash das senhas offline. |
+| `offline_login.min_password_length` | Comprimento mínimo da senha (padrão 1, intervalo 1–72). A entrada do BCrypt é limitada a 72 bytes. |
+| `offline_login.max_password_length` | Comprimento máximo da senha (padrão 72, intervalo 1–72). A entrada do BCrypt é limitada a 72 bytes. |
+| `offline_login.password_blacklist_path` | Caminho para o arquivo externo de lista negra de senhas. Use uma senha por linha; linhas começando com `#` são comentários. Se o arquivo estiver ausente na primeira inicialização, o mod o cria automaticamente a partir dos recursos empacotados. Caminhos relativos são resolvidos em relação ao diretório raiz do servidor. O padrão cria `mixauth/password_blacklist.txt`. |
+| `online_validation.connect_timeout_seconds` | Tempo limite para conectar-se aos serviços da Mojang. |
+| `online_validation.request_timeout_seconds` | Tempo limite para requisições aos serviços da Mojang. |
+| `online_validation.pending_handshake_ttl_seconds` | Por quanto tempo um handshake em modo online pendente é mantido durante o login. |
+| `localization.default_language` | Idioma padrão dos avisos. Valores suportados: `zh_cn`, `en_us`, `es_es`, `pt_br`, `ru_ru`. |
+| `localization.auto_detect_player_language` | Define se os avisos devem ser exibidos no idioma do cliente do jogador após o login, caso esse idioma seja suportado. |
+
+Notas adicionais:
+
+- O idioma do jogador não pode ser determinado com confiabilidade durante o handshake, portanto essa fase sempre usa `localization.default_language`.
+- O servidor sempre gera os UUIDs de jogadores offline a partir do nome de usuário calculando o hash de `OfflinePlayer:<nomeDeUsuário>`, garantindo que o mesmo nome de usuário receba o mesmo UUID em cada login.
+- Alterar uma senha offline ou ter um administrador redefinindo-a limpa os registros de login confiáveis existentes.
+
+## Comandos
+
+### Comandos de Jogador
+
+| Comando | Descrição |
+| --- | --- |
+| `register <senha> <confirmarSenha>` | Define uma senha offline pela primeira vez. Jogadores que já estão no jogo mas ainda não definiram uma senha offline também podem usar este comando para criar uma. |
+| `login <senha>` | Faz login usando sua senha offline. |
+| `auth changepassword <senha> <confirmarSenha>` | Altera sua senha offline. |
+
+### Comandos de Administrador
+
+| Comando | Descrição |
+| --- | --- |
+| `auth setpassword <UUID\|nomeDeUsuário> <senha> <confirmarSenha>` | Define ou redefine a senha offline do jogador especificado. |
+| `auth remove <UUID\|nomeDeUsuário>` | Exclui todos os dados armazenados do jogador especificado: sua entrada na lista de jogadores conhecidos, senha offline, registros de bloqueio e registros de login sem senha. Na próxima vez que entrar, o mod o tratará como um jogador novo. |
+
+## Compilação
+
+```powershell
+./matrix-build.bat
+```
+
+Os artefatos compilados são gravados em `dist/<mc>/` por padrão.
