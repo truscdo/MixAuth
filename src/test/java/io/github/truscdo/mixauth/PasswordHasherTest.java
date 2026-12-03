@@ -89,6 +89,12 @@ class PasswordHasherTest {
         void malformedHashRejectedWithoutException() {
             assertFalse(PasswordHasher.verify("password", "not-a-bcrypt-hash"));
         }
+
+        @Test
+        void passwordOver72BytesRejectedWithoutException() {
+            String hash = PasswordHasher.hash("password", COST);
+            assertFalse(PasswordHasher.verify("中".repeat(25), hash));
+        }
     }
 
     @Nested
@@ -103,8 +109,8 @@ class PasswordHasherTest {
         }
 
         @Test
-        void emojiPasswordRoundTrips() {
-            String password = "密码\uD83D\uDE00安全";
+        void emojiAndSymbolPasswordRoundTrips() {
+            String password = "密码!@#\uD83D\uDE00\uD83D\uDC68\u200D\uD83D\uDC69\u200D\uD83D\uDC67";
             String hash = PasswordHasher.hash(password, COST);
             assertTrue(PasswordHasher.verify(password, hash));
         }

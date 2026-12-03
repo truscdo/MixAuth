@@ -34,6 +34,9 @@ public class OfflineChainIT extends LoginChainITBase {
 
     /** 测试使用的离线玩家名。 */
     private static final String USER = "TestPlayer";
+    /** Unicode 密码 E2E 测试使用的独立离线玩家名与密码。 */
+    private static final String UNICODE_USER = "UnicodeUser";
+    private static final String UNICODE_PASSWORD = "密码!@#\uD83D\uDE002026";
 
     @Override
     protected boolean useMock() {
@@ -109,5 +112,35 @@ public class OfflineChainIT extends LoginChainITBase {
                     () -> failMsg("离线链④ 客户端", "temporarily blocked from joining", r));
         }
         Processes.log("  PASS: 离线链④");
+    }
+
+    @Test
+    @Order(5)
+    @DisplayName("离线链⑤：Unicode/符号/Emoji 密码注册自动登录")
+    public void s5RegisterUnicodePassword() throws Exception {
+        try (McClientDriver.ClientRun r = McClientDriver.launchOffline("S5", UNICODE_USER)) {
+            assertTrue(r.awaitJoin(90), () -> failMsg("离线链⑤ 入服", "Server was successfully joined", r));
+            assertTrue(r.awaitNewChat("You are not registered. Use /register", 30),
+                    () -> failMsg("离线链⑤ 客户端", "You are not registered. Use /register", r));
+            r.sendCommand("register " + UNICODE_PASSWORD + " " + UNICODE_PASSWORD);
+            assertTrue(r.awaitNewChat("Registration successful. Logged in automatically.", 30),
+                    () -> failMsg("离线链⑤ 客户端", "Registration successful. Logged in automatically.", r));
+        }
+        Processes.log("  PASS: 离线链⑤");
+    }
+
+    @Test
+    @Order(6)
+    @DisplayName("离线链⑥：Unicode/符号/Emoji 密码重进登录放行")
+    public void s6LoginUnicodePassword() throws Exception {
+        try (McClientDriver.ClientRun r = McClientDriver.launchOffline("S6", UNICODE_USER)) {
+            assertTrue(r.awaitJoin(90), () -> failMsg("离线链⑥ 入服", "Server was successfully joined", r));
+            assertTrue(r.awaitNewChat("This account is registered. Use /login", 30),
+                    () -> failMsg("离线链⑥ 客户端", "This account is registered. Use /login", r));
+            r.sendCommand("login " + UNICODE_PASSWORD);
+            assertTrue(r.awaitNewChat("Login successful.", 30),
+                    () -> failMsg("离线链⑥ 客户端", "Login successful.", r));
+        }
+        Processes.log("  PASS: 离线链⑥");
     }
 }

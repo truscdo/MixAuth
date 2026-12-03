@@ -22,21 +22,26 @@ public final class RegisterCommand {
 
     public static LiteralArgumentBuilder<CommandSourceStack> builder() {
         return Commands.literal("register")
-                .then(Commands.argument("password", StringArgumentType.word())
-                        .then(Commands.argument("confirmPassword", StringArgumentType.word())
-                                .executes(context -> execute(
-                                        context.getSource(),
-                                        StringArgumentType.getString(context, "password"),
-                                        StringArgumentType.getString(context, "confirmPassword")))));
+                .executes(context -> execute(context.getSource(), ""))
+                .then(Commands.argument("passwords", StringArgumentType.greedyString())
+                        .executes(context -> execute(
+                                context.getSource(),
+                                StringArgumentType.getString(context, "passwords"))));
     }
 
-    private static int execute(CommandSourceStack source, String password, String confirmPassword) {
+    /**
+     * 校验顺序：先解析与校验密码格式（拆段、非法字符、一致性、策略），再检查账号/待认证阶段状态。
+     * /register 面向未注册玩家，格式引导优先；格式合法后，已注册或处于 LOGIN 阶段的玩家才会收到状态提示。
+     */
+    private static int execute(CommandSourceStack source, String rawPasswords) {
         ServerPlayer player = CommandSupport.getCommandPlayer(source);
         if (player == null) {
             return 0;
         }
 
-        if (!CommandSupport.validatePasswordPair(source, password, confirmPassword)) {
+        String password = CommandSupport.parseAndValidatePasswordPair(source, rawPasswords,
+                "auth.error.usage.register");
+        if (password == null) {
             return 0;
         }
 

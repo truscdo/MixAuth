@@ -2,6 +2,7 @@ package io.github.truscdo.mixauth.command;
 
 import io.github.truscdo.mixauth.AuthServerConfig;
 import io.github.truscdo.mixauth.LogUtil;
+import io.github.truscdo.mixauth.PasswordHasher;
 import io.github.truscdo.mixauth.PasswordPolicyValidator;
 import io.github.truscdo.mixauth.localization.AuthTranslations;
 import net.minecraft.commands.CommandSourceStack;
@@ -81,6 +82,51 @@ public final class CommandSupport {
     }
 
     /**
+     * 向命令执行者发送用法错误提示并返回 0。
+     */
+    public static int sendUsage(CommandSourceStack source, String usageKey) {
+        source.sendFailure(AuthTranslations.componentForSource(source, usageKey));
+        return 0;
+    }
+
+    /**
+     * 解析单密码命令参数（如 {@code /login}），失败时发送对应提示并返回 null。
+     */
+    public static String parseSinglePassword(CommandSourceStack source, String rawInput) {
+        PasswordCommandParser.SingleResult result = PasswordCommandParser.parseSingle(rawInput);
+        if (result instanceof PasswordCommandParser.SingleResult.Success success) {
+            return success.password();
+        }
+        PasswordCommandParser.FailureReason reason = ((PasswordCommandParser.SingleResult.Failure) result).reason();
+        String messageKey = switch (reason) {
+            case EMPTY -> "auth.error.password_blank";
+            case ILLEGAL_CHARACTER -> "auth.error.password_illegal_characters";
+            case INVALID_SEGMENT_COUNT -> "auth.error.usage.login";
+        };
+        source.sendFailure(AuthTranslations.componentForSource(source, messageKey));
+        return null;
+    }
+
+    /**
+     * 解析并校验双密码命令参数（一致性和密码策略），失败时发送对应提示并返回 null。
+     */
+    public static String parseAndValidatePasswordPair(CommandSourceStack source, String rawInput, String usageKey) {
+        PasswordCommandParser.PairResult result = PasswordCommandParser.parsePair(rawInput);
+        if (result instanceof PasswordCommandParser.PairResult.Failure failure) {
+            String messageKey = failure.reason() == PasswordCommandParser.FailureReason.ILLEGAL_CHARACTER
+                    ? "auth.error.password_illegal_characters"
+                    : usageKey;
+            source.sendFailure(AuthTranslations.componentForSource(source, messageKey));
+            return null;
+        }
+        PasswordCommandParser.PairResult.Success success = (PasswordCommandParser.PairResult.Success) result;
+        if (!validatePasswordPair(source, success.password(), success.confirmPassword())) {
+            return null;
+        }
+        return success.password();
+    }
+
+    /**
      * 校验两次输入的密码一致且满足密码策略，失败时向执行者输出错误消息。
      */
     public static boolean validatePasswordPair(CommandSourceStack source, String password, String confirmPassword) {
@@ -97,6 +143,8 @@ public final class CommandSupport {
                             source, "auth.error.password_policy.too_short", AuthServerConfig.minPasswordLength());
                     case TOO_LONG -> AuthTranslations.componentForSource(
                             source, "auth.error.password_policy.too_long", AuthServerConfig.maxPasswordLength());
+                    case TOO_MANY_BYTES -> AuthTranslations.componentForSource(
+                            source, "auth.error.password_policy.too_many_bytes", PasswordHasher.MAX_INPUT_BYTES);
                     case BLACKLISTED -> AuthTranslations.componentForSource(
                             source, "auth.error.password_policy.blacklisted");
                 });

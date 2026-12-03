@@ -121,8 +121,8 @@ auto_detect_player_language = true
 | `offline_login.login_timeout_minutes` | Time limit for a registered offline player to log in while awaiting authentication. |
 | `offline_login.prompt_interval_seconds` | Interval between repeated registration or login prompts while awaiting authentication. |
 | `offline_login.bcrypt_cost` | BCrypt cost factor used to hash offline passwords. |
-| `offline_login.min_password_length` | Minimum password length (default 1, range 1–72). BCrypt input is limited to 72 bytes. |
-| `offline_login.max_password_length` | Maximum password length (default 72, range 1–72). BCrypt input is limited to 72 bytes. |
+| `offline_login.min_password_length` | Minimum password length in Unicode characters (default 1, range 1–72). Passwords exceeding 72 UTF-8 bytes are rejected by BCrypt. |
+| `offline_login.max_password_length` | Maximum password length in Unicode characters (default 72, range 1–72). Passwords exceeding 72 UTF-8 bytes are rejected by BCrypt. |
 | `offline_login.password_blacklist_path` | Path to the external password blacklist file. Use one password per line; lines starting with `#` are comments. If the file is missing on first startup, the mod creates it automatically from bundled resources. Relative paths are resolved against the server root directory. The default creates `mixauth/password_blacklist.txt`. |
 | `online_validation.connect_timeout_seconds` | Timeout for connecting to Mojang services. |
 | `online_validation.request_timeout_seconds` | Timeout for requests to Mojang services. |
@@ -152,5 +152,5 @@ Additional notes:
 
 | Command | Description |
 | --- | --- |
-| `auth setpassword <UUID\|username> <password> <confirmPassword>` | Set or reset the offline password for the specified player. |
-| `auth remove <UUID\|username>` | Delete all stored data for the specified player: their known player list entry, offline password, ban records, and passwordless login records. The next time they join, the mod treats them as a first-time player. |
+| `auth setpassword <UUID\|username> <password> <confirmPassword>` | Set or reset the offline password for the specified player. Enclose usernames containing non-ASCII characters or spaces in quotes (for example, `"Name With Space"`); Tab completion adds quotes automatically. |
+| `auth remove <UUID\|username>` | Delete all stored data for the specified player: their known player list entry, offline password, ban records, and passwordless login records. The next time they join, the mod treats them as a first-time player. Enclose usernames containing non-ASCII characters or spaces in quotes; Tab completion adds quotes automatically. |

@@ -78,12 +78,13 @@ class PasswordPolicyValidatorTest {
 
         @Test
         void cjkPasswordOver72BytesIsRejected() {
-            // 25 个中文字符 = 75 字节 > 72；字符数 25 <= 72 也必须按字节拒绝
+            // 25 个中文字符 = 75 字节 > 72；字符数 25 <= 72 也必须按字节拒绝且仅报 TOO_MANY_BYTES
             String password = CJK.repeat(25);
             PasswordPolicyValidator.ValidationResult result = PasswordPolicyValidator.validate(password, MIN_LENGTH,
                     MAX_LENGTH);
             assertFalse(result.valid());
-            assertTrue(result.errors().contains(PasswordPolicyValidator.Error.TOO_LONG));
+            assertTrue(result.errors().contains(PasswordPolicyValidator.Error.TOO_MANY_BYTES));
+            assertFalse(result.errors().contains(PasswordPolicyValidator.Error.TOO_LONG));
         }
 
         @Test
@@ -93,7 +94,8 @@ class PasswordPolicyValidatorTest {
             PasswordPolicyValidator.ValidationResult result = PasswordPolicyValidator.validate(password, MIN_LENGTH,
                     MAX_LENGTH);
             assertFalse(result.valid());
-            assertTrue(result.errors().contains(PasswordPolicyValidator.Error.TOO_LONG));
+            assertTrue(result.errors().contains(PasswordPolicyValidator.Error.TOO_MANY_BYTES));
+            assertFalse(result.errors().contains(PasswordPolicyValidator.Error.TOO_LONG));
         }
 
         @Test
@@ -103,7 +105,33 @@ class PasswordPolicyValidatorTest {
             PasswordPolicyValidator.ValidationResult result = PasswordPolicyValidator.validate(password, MIN_LENGTH,
                     MAX_LENGTH);
             assertFalse(result.valid());
-            assertTrue(result.errors().contains(PasswordPolicyValidator.Error.TOO_LONG));
+            assertTrue(result.errors().contains(PasswordPolicyValidator.Error.TOO_MANY_BYTES));
+            assertFalse(result.errors().contains(PasswordPolicyValidator.Error.TOO_LONG));
+        }
+
+        @Test
+        void codePointCountsEmojiAsOneCharacterAndIsMutuallyExclusiveWithTooManyBytes() {
+            // 1 个 emoji 有 2 个 UTF-16 char 但只有 1 个 Unicode 码点：minLength=2 时应判 TOO_SHORT
+            PasswordPolicyValidator.ValidationResult shortResult = PasswordPolicyValidator.validate(EMOJI, 2, 10);
+            assertFalse(shortResult.valid());
+            assertTrue(shortResult.errors().contains(PasswordPolicyValidator.Error.TOO_SHORT));
+
+            // 10 个 emoji = 10 码点、40 字节 <= 72：应放行
+            assertTrue(PasswordPolicyValidator.validate(EMOJI.repeat(10), 1, 10).valid());
+
+            // 11 个 emoji = 11 码点 > 10（44 字节）：仅报 TOO_LONG
+            PasswordPolicyValidator.ValidationResult longEmojiResult = PasswordPolicyValidator.validate(EMOJI.repeat(11),
+                    1, 10);
+            assertFalse(longEmojiResult.valid());
+            assertTrue(longEmojiResult.errors().contains(PasswordPolicyValidator.Error.TOO_LONG));
+            assertFalse(longEmojiResult.errors().contains(PasswordPolicyValidator.Error.TOO_MANY_BYTES));
+
+            // 25 个中文 = 25 码点（75 字节），当 maxLength=20 时同时超字符数与字节数：互斥仅报 TOO_LONG
+            PasswordPolicyValidator.ValidationResult exclusiveResult = PasswordPolicyValidator.validate(CJK.repeat(25),
+                    1, 20);
+            assertFalse(exclusiveResult.valid());
+            assertTrue(exclusiveResult.errors().contains(PasswordPolicyValidator.Error.TOO_LONG));
+            assertFalse(exclusiveResult.errors().contains(PasswordPolicyValidator.Error.TOO_MANY_BYTES));
         }
     }
 

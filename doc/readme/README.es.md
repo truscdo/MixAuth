@@ -115,8 +115,8 @@ auto_detect_player_language = true
 | `offline_login.login_timeout_minutes` | Límite de tiempo para que un jugador offline registrado inicie sesión mientras espera autenticación. |
 | `offline_login.prompt_interval_seconds` | Intervalo entre avisos repetidos de registro o inicio de sesión mientras espera autenticación. |
 | `offline_login.bcrypt_cost` | Factor de coste de BCrypt utilizado para generar el hash de las contraseñas offline. |
-| `offline_login.min_password_length` | Longitud mínima de contraseña (por defecto 1, rango 1–72). La entrada de BCrypt está limitada a 72 bytes. |
-| `offline_login.max_password_length` | Longitud máxima de contraseña (por defecto 72, rango 1–72). La entrada de BCrypt está limitada a 72 bytes. |
+| `offline_login.min_password_length` | Longitud mínima de contraseña en caracteres Unicode (por defecto 1, rango 1–72). BCrypt rechaza contraseñas de más de 72 bytes UTF-8. |
+| `offline_login.max_password_length` | Longitud máxima de contraseña en caracteres Unicode (por defecto 72, rango 1–72). BCrypt rechaza contraseñas de más de 72 bytes UTF-8. |
 | `offline_login.password_blacklist_path` | Ruta al archivo externo de lista negra de contraseñas. Usa una contraseña por línea; las líneas que comienzan con `#` son comentarios. Si falta en el primer inicio, el mod lo crea automáticamente desde los recursos incluidos. Las rutas relativas se resuelven respecto al directorio raíz del servidor. Por defecto crea `mixauth/password_blacklist.txt`. |
 | `online_validation.connect_timeout_seconds` | Tiempo de espera al conectar con los servicios de Mojang. |
 | `online_validation.request_timeout_seconds` | Tiempo de espera para solicitudes a los servicios de Mojang. |
@@ -144,8 +144,8 @@ Notas adicionales:
 
 | Comando | Descripción |
 | --- | --- |
-| `auth setpassword <UUID\|nombreDeUsuario> <contraseña> <confirmarContraseña>` | Establece o restablece la contraseña offline del jugador especificado. |
-| `auth remove <UUID\|nombreDeUsuario>` | Elimina todos los datos almacenados del jugador especificado: su entrada en la lista de jugadores conocidos, contraseña offline, registros de bloqueo y registros de inicio sin contraseña. La próxima vez que se una, el mod lo tratará como un jugador nuevo. |
+| `auth setpassword <UUID\|nombreDeUsuario> <contraseña> <confirmarContraseña>` | Establece o restablece la contraseña offline del jugador especificado. Si el nombre contiene caracteres no ASCII o espacios, enciérralo entre comillas (por ejemplo, `"Jugador Uno"`); el autocompletado con Tab añade comillas automáticamente. |
+| `auth remove <UUID\|nombreDeUsuario>` | Elimina todos los datos almacenados del jugador especificado: su entrada en la lista de jugadores conocidos, contraseña offline, registros de bloqueo y registros de inicio sin contraseña. La próxima vez que se una, el mod lo tratará como un jugador nuevo. Si el nombre contiene caracteres no ASCII o espacios, enciérralo entre comillas; el autocompletado con Tab añade comillas automáticamente. |
 
 ## Compilación
 

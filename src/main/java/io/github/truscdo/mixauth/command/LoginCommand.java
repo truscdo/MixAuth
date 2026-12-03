@@ -23,13 +23,14 @@ public final class LoginCommand {
 
     public static LiteralArgumentBuilder<CommandSourceStack> builder() {
         return Commands.literal("login")
-                .then(Commands.argument("password", StringArgumentType.word())
+                .executes(context -> execute(context.getSource(), ""))
+                .then(Commands.argument("password", StringArgumentType.greedyString())
                         .executes(context -> execute(
                                 context.getSource(),
                                 StringArgumentType.getString(context, "password"))));
     }
 
-    private static int execute(CommandSourceStack source, String password) {
+    private static int execute(CommandSourceStack source, String rawPassword) {
         ServerPlayer player = CommandSupport.getCommandPlayer(source);
         if (player == null) {
             return 0;
@@ -49,8 +50,8 @@ public final class LoginCommand {
             return 0;
         }
 
-        if (password.isBlank()) {
-            source.sendFailure(AuthTranslations.componentForSource(source, "auth.error.password_blank"));
+        String password = CommandSupport.parseSinglePassword(source, rawPassword);
+        if (password == null) {
             return 0;
         }
 

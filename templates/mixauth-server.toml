@@ -21,10 +21,10 @@ prompt_interval_seconds = 1
 #BCrypt work factor used when hashing offline passwords.
 #Range: 4 ~ 31
 bcrypt_cost = 4
-#Minimum password length. BCrypt input is limited to 72 bytes.
+#Minimum password length in Unicode characters. Passwords exceeding 72 UTF-8 bytes are rejected by BCrypt.
 #Range: 1 ~ 72
 min_password_length = 1
-#Maximum password length. BCrypt truncates input beyond 72 bytes.
+#Maximum password length in Unicode characters. Passwords exceeding 72 UTF-8 bytes are rejected by BCrypt.
 #Range: 1 ~ 72
 max_password_length = 72
 #Path to an external password blacklist file, one password per line. Lines starting with # are skipped. If the file does not exist, the built-in blacklist is copied to this path on first load. Relative paths are resolved from the server root.

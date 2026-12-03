@@ -20,8 +20,10 @@
 
 ### 单元测试覆盖范围
 
-- **密码处理**：BCrypt 往返、盐随机性、cost 编码、fail-closed，UTF-8 多字节密码与 72 字节上限。
-- **策略校验**：密码长度/字节边界、黑名单命中。
+- **密码处理**：BCrypt 往返、盐随机性、cost 编码、fail-closed（含超 72 字节不抛异常拒绝）、UTF-8 多字节及组合 Emoji 密码往返。
+- **策略校验**：Unicode 码点长度边界、BCrypt 72 字节互斥报错（`TOO_LONG` / `TOO_MANY_BYTES`）、黑名单命中。
+- **命令解析与目标补全**：`PasswordCommandParser` 单/双密码解析、全角空格/零宽/双向控制符/孤立代理项/`§` 拒绝及 ZWJ 放行；`PlayerTargetResolver` 前导引号剥离与自动转义建议。
+- **多语言一致性**：5 套语言文件（`zh_cn`/`en_us`/`es_es`/`pt_br`/`ru_ru`）键集合、非空及 `%s` 占位符数量一致性。
 - **缓存与密钥**：内存占用估算、RSA 密钥对预生成缓存（补货、阻塞、互不相同）。
 - **离线 UUID 检测**：标准/PCL/正版 UUID 及边界输入。
 - **profile 解析**：字段回退、非法结构兜底、`parseUndashedUuid`（含 1.21.11 不可变 properties 回归）。
@@ -53,7 +55,7 @@ gradlew.bat test -Pminecraft_version=1.21.11 -Pneo_version=21.11.45   REM 跨版
 
 - **冒烟**：testframework 加载与测试执行链路。
 - **进服路由**：未注册 / OFFLINE→REGISTER / 信任窗口免密 / ONLINE 放行等分支。
-- **注册与登录**：成功/失败、剩余次数提示、达上限临时封禁、改密/设密。
+- **注册与登录**：成功/失败（含 Unicode/符号/Emoji 密码、空参及单尾随空格、非法字符与 72 字节超限）、格式错不扣重试次数、达上限临时封禁、改密/设密、漏写目标玩家防明文回显及引号目标 Tab 补全。
 - **信任窗口**：UUID+IP 窗口内免密直进、窗外回退密码登录。
 - **待认证隔离**：旁观者模式、失明、位置锁定、聊天/命令/交互拦截、登出清理。
 - **状态机与缓存一致性**：状态迁移、关键/非关键写双通道一致、清表路径。
@@ -79,7 +81,7 @@ gradlew.bat runGameTestServer
 
 用**真实服务器 + MCProtocolLib 纯 Java 无头客户端**做黑盒 E2E，覆盖 GameTest 触达不到的联网分支与多版本适配，作为「登录链/适配器不崩」的守门。由 JUnit 5 驱动（独立源集 `src/integrationTest`），基类 `LoginChainITBase`（`PER_CLASS` + `SharedLoginServerExtension`）在套件级共享管理 mock、服务器与客户端会话生命周期，逐场景做客户端/服务器双通道断言。
 
-- **离线注册/登录链**（`OfflineChainIT`，`@Tag offline`，4 次客户端连接按序执行）：mock 的 Mojang profile 预检固定返回 404，然后验证注册提示 → `/register` 自动登录 → 重进 `/login` → 正确密码放行 → 连续错误密码 → 达上限临时封禁断线 → 封禁中重进被拒。
+- **离线注册/登录链**（`OfflineChainIT`，`@Tag offline`，6 次客户端连接按序执行）：mock 的 Mojang profile 预检固定返回 404，然后验证注册提示 → `/register` 自动登录 → 重进 `/login` → 正确密码放行 → 连续错误密码 → 达上限临时封禁断线 → 封禁中重进被拒 → 独立玩家使用 Unicode/符号/Emoji 密码注册与重进登录。
 - **在线预检与在线握手**（`OnlinePrefetchIT` / `OnlineHandshakePendingIT`，`@Tag online`）：本地 mock 覆盖 Mojang / Yggdrasil URL，验证 profile 查询返回 **429（限流）** / **畸形响应（解析失败）** 时的双通道表现，以及正常在线加密握手入服和 **hasJoined 500** 断线行为。
 
 ### 真实服务器运行方式

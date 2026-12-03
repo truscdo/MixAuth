@@ -14,14 +14,6 @@ import java.util.UUID;
 
 /**
  * 玩家自助改密（{@code /auth changepassword}）测试。
- * <p>
- * 覆盖 {@code AuthCommands.changeOwnOfflinePassword} 的 P0 分支：已认证玩家改密成功
- * （新密码生效、旧密码失效、免密记录清除）、两次密码不一致失败、未注册离线密码（ONLINE
- * 模式玩家）被拒。
- * <p>
- * 前置说明：改密要求玩家「已认证」（无待认证），否则会被待认证动作拦截
- * （{@code only_register_or_login_commands}）。故各用例先注册 + 登录成功，再执行改密。
- * 登录成功会记录信任窗口，各用例使用独立 IP 避免共享 IP 干扰。
  */
 public class ChangePasswordGameTest extends AuthGameTestBase {
 
@@ -32,11 +24,12 @@ public class ChangePasswordGameTest extends AuthGameTestBase {
     private static final String CHANGE_IP = "203.0.113.81";
     private static final String MISMATCH_IP = "203.0.113.82";
     private static final String UNREGISTERED_IP = "203.0.113.83";
+    private static final String UNICODE_IP = "203.0.113.106";
+    private static final String EMPTY_USAGE_IP = "203.0.113.107";
+    private static final String UNREGISTERED_EMPTY_IP = "203.0.113.108";
 
     /**
      * 预置注册密码后进服并登录成功，得到一个已认证（无待认证）的玩家。
-     * <p>
-     * 登录为异步 BCrypt：调用方需通过 startSequence 等待登录完成后再断言。
      */
     private static GameTestPlayer joinAuthenticated(AuthGameTestBase helper, String username, UUID uuid, String ip) {
         helper.resetPlayerData(uuid);
@@ -53,7 +46,6 @@ public class ChangePasswordGameTest extends AuthGameTestBase {
     static void changePasswordSuccess(AuthGameTestBase helper) {
         UUID uuid = offlineUuid("ChangeOk");
         GameTestPlayer player = joinAuthenticated(helper, "ChangeOk", uuid, CHANGE_IP);
-        // 第一次登录为异步 BCrypt：等待完成（登录 + 信任记录落库）后再改密。
         helper.startSequence()
                 .thenExecuteAfter(20, () -> {
                     helper.assertNoPending(player);
@@ -67,7 +59,6 @@ public class ChangePasswordGameTest extends AuthGameTestBase {
                             "expected old password to be invalid after change");
                     helper.assertTrue(OfflineAuthService.verifyOfflinePassword(uuid, "newpass123"),
                             "expected new password to be valid after change");
-                    // 登录成功记录的信任窗口应在改密后全部清除。
                     helper.assertTrue(!helper.hasTrustedIp(uuid, CHANGE_IP),
                             "expected trusted login records cleared after password change");
                 })
@@ -84,7 +75,6 @@ public class ChangePasswordGameTest extends AuthGameTestBase {
                 .thenExecuteAfter(20, () -> {
                     helper.assertNoPending(player);
                     helper.runCommand(player, "/auth changepassword aaa bbb");
-                    // 密码对校验为同步：命令返回时错误消息已发送、数据库未动。
                     helper.assertAnyMessage(player, "auth.error.password_mismatch");
                     helper.assertTrue(OfflineAuthService.verifyOfflinePassword(uuid, "oldpass123"),
                             "expected password unchanged after mismatch");
@@ -103,9 +93,61 @@ public class ChangePasswordGameTest extends AuthGameTestBase {
                 UNREGISTERED_IP);
         helper.assertNoPending(player);
         helper.runCommand(player, "/auth changepassword pw123456 pw123456");
-        // 未注册检查为同步：命令返回时错误消息已发送。
         helper.assertAnyMessage(player, "auth.error.no_offline_password_register");
         helper.assertTrue(!OfflineAuthService.isOfflineRegistered(uuid), "expected no password to be registered");
+        helper.succeed();
+    }
+
+    @GameTest
+    @EmptyTemplate
+    @TestHolder(description = { "已认证玩家使用 Unicode、特殊符号与 Emoji 改密成功" })
+    static void changePasswordUnicodeSymbolEmojiSuccess(AuthGameTestBase helper) {
+        UUID uuid = offlineUuid("ChangeUnicode");
+        String newPassword = "新密码!@#\uD83D\uDE00";
+        GameTestPlayer player = joinAuthenticated(helper, "ChangeUnicode", uuid, UNICODE_IP);
+        helper.startSequence()
+                .thenExecuteAfter(20, () -> {
+                    helper.assertNoPending(player);
+                    helper.runCommand(player, "/auth changepassword " + newPassword + " " + newPassword);
+                })
+                .thenExecuteAfter(20, () -> {
+                    String lang = AuthTranslations.resolveLanguage(player);
+                    helper.assertAnyMessage(player, "auth.command.password_change.success",
+                            OfflineAuthService.describeTrustedLoginWindow(lang));
+                    helper.assertTrue(OfflineAuthService.verifyOfflinePassword(uuid, newPassword),
+                            "expected new Unicode password valid after change");
+                })
+                .thenSucceed();
+    }
+
+    @GameTest
+    @EmptyTemplate
+    @TestHolder(description = { "已认证玩家无参或单尾随空格执行 /auth changepassword 返回格式引导" })
+    static void changePasswordEmptyAndTrailingSpaceShowUsage(AuthGameTestBase helper) {
+        UUID uuid = offlineUuid("ChangeUsage");
+        GameTestPlayer player = joinAuthenticated(helper, "ChangeUsage", uuid, EMPTY_USAGE_IP);
+        helper.startSequence()
+                .thenExecuteAfter(20, () -> {
+                    helper.assertNoPending(player);
+                    helper.runCommand(player, "/auth changepassword");
+                    helper.assertLastMessage(player, "auth.error.usage.changepassword");
+                    helper.runCommand(player, "/auth changepassword ");
+                    helper.assertLastMessage(player, "auth.error.usage.changepassword");
+                })
+                .thenSucceed();
+    }
+
+    @GameTest
+    @EmptyTemplate
+    @TestHolder(description = { "未注册离线密码玩家无参执行 /auth changepassword 时优先提示先注册" })
+    static void changePasswordZeroArgsUnregisteredPromptsRegister(AuthGameTestBase helper) {
+        UUID uuid = offlineUuid("ChangeUnregZero");
+        helper.resetPlayerData(uuid);
+        GameTestPlayer player = helper.joinServer("ChangeUnregZero", uuid, OnlineAuthService.LoginMode.ONLINE,
+                UNREGISTERED_EMPTY_IP);
+        helper.assertNoPending(player);
+        helper.runCommand(player, "/auth changepassword");
+        helper.assertAnyMessage(player, "auth.error.no_offline_password_register");
         helper.succeed();
     }
 }

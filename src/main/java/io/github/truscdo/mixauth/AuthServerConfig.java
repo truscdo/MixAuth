@@ -139,10 +139,10 @@ public final class AuthServerConfig {
                     .comment("BCrypt work factor used when hashing offline passwords.")
                     .defineInRange("bcrypt_cost", 12, 4, 31);
             minPasswordLength = builder
-                    .comment("Minimum password length. BCrypt input is limited to 72 bytes.")
+                    .comment("Minimum password length in Unicode characters. Passwords exceeding 72 UTF-8 bytes are rejected by BCrypt.")
                     .defineInRange("min_password_length", 1, 1, 72);
             maxPasswordLength = builder
-                    .comment("Maximum password length. BCrypt truncates input beyond 72 bytes.")
+                    .comment("Maximum password length in Unicode characters. Passwords exceeding 72 UTF-8 bytes are rejected by BCrypt.")
                     .defineInRange("max_password_length", 72, 1, 72);
             passwordBlacklistPath = builder
                     .comment(

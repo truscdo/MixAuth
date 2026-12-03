@@ -1,6 +1,10 @@
 package io.github.truscdo.mixauth.gametest;
 
 import com.mojang.authlib.GameProfile;
+import com.mojang.brigadier.CommandDispatcher;
+import com.mojang.brigadier.ParseResults;
+import com.mojang.brigadier.suggestion.Suggestion;
+import com.mojang.brigadier.suggestion.Suggestions;
 import io.github.truscdo.mixauth.AuthServerConfig;
 import io.github.truscdo.mixauth.KnownPlayerService;
 import io.github.truscdo.mixauth.cache.AuthStore;
@@ -12,6 +16,8 @@ import io.github.truscdo.mixauth.offline.OfflineAuthSessionService;
 import io.github.truscdo.mixauth.online.OnlineAuthService;
 import io.github.truscdo.mixauth.localization.AuthTranslations;
 import io.netty.channel.embedded.EmbeddedChannel;
+import net.minecraft.commands.CommandSource;
+import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.core.UUIDUtil;
 import net.minecraft.gametest.framework.GameTestInfo;
 import net.minecraft.network.Connection;
@@ -249,6 +255,51 @@ public class AuthGameTestBase extends ExtendedGameTestHelper {
     protected void runCommandAsConsole(String command) {
         getLevel().getServer().getCommands().performPrefixedCommand(
                 getLevel().getServer().createCommandSourceStack(), command);
+    }
+
+    /**
+     * 以控制台管理员权限执行命令，并捕获所有回显消息文本，用于验证错误提示与防明文泄露。
+     */
+    protected List<String> runCommandAsAdminCapturing(String command) {
+        List<String> messages = new java.util.concurrent.CopyOnWriteArrayList<>();
+        CommandSource capturingSource = new CommandSource() {
+            @Override
+            public void sendSystemMessage(Component component) {
+                messages.add(component.getString());
+            }
+
+            @Override
+            public boolean acceptsSuccess() {
+                return true;
+            }
+
+            @Override
+            public boolean acceptsFailure() {
+                return true;
+            }
+
+            @Override
+            public boolean shouldInformAdmins() {
+                return false;
+            }
+        };
+        CommandSourceStack source = getLevel().getServer().createCommandSourceStack()
+                .withSource(capturingSource);
+        getLevel().getServer().getCommands().performPrefixedCommand(source, command);
+        return List.copyOf(messages);
+    }
+
+    /**
+     * 以控制台管理员权限请求 Brigadier Tab 补全建议，返回建议文本列表。
+     */
+    protected List<String> completeCommandAsAdmin(String command) {
+        String normalized = command.startsWith("/") ? command.substring(1) : command;
+        CommandDispatcher<CommandSourceStack> dispatcher = getLevel().getServer().getCommands().getDispatcher();
+        ParseResults<CommandSourceStack> parsed = dispatcher.parse(
+                normalized,
+                getLevel().getServer().createCommandSourceStack());
+        Suggestions suggestions = dispatcher.getCompletionSuggestions(parsed).join();
+        return suggestions.getList().stream().map(Suggestion::getText).toList();
     }
 
     /** 直接落库：注册离线密码。 */

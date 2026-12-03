@@ -25,8 +25,10 @@ import java.util.concurrent.TimeUnit;
 public final class PasswordHasher {
 
     /**
-     * BCrypt 的硬性输入上限（UTF-8 字节）。超过该字节数的输入会被 BCrypt 静默截断，
-     * 导致不同密码可能产生相同哈希，因此任何超限密码都必须在策略层拒绝。
+     * BCrypt 的硬性输入上限（UTF-8 字节）。本类使用的 {@code BCrypt.withDefaults()} /
+     * {@code BCrypt.verifyer()} 采用 {@code LongPasswordStrategies.strict(VERSION_2A)}，
+     * 超过 72 UTF-8 字节会抛出 {@link IllegalArgumentException}（{@link #verify} 捕获后 fail-closed 返回 {@code false}），
+     * 因此任何超限密码都必须在策略层拒绝。
      */
     public static final int MAX_INPUT_BYTES = 72;
 

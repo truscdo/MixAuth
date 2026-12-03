@@ -1,6 +1,7 @@
 package io.github.truscdo.mixauth.gametest;
 
 import io.github.truscdo.mixauth.KnownPlayerService;
+import io.github.truscdo.mixauth.localization.AuthTranslations;
 import io.github.truscdo.mixauth.offline.OfflineAuthService;
 import io.github.truscdo.mixauth.online.OnlineAuthService;
 import net.minecraft.gametest.framework.GameTest;
@@ -8,18 +9,11 @@ import net.minecraft.gametest.framework.GameTestInfo;
 import net.neoforged.testframework.annotation.TestHolder;
 import net.neoforged.testframework.gametest.EmptyTemplate;
 
+import java.util.List;
 import java.util.UUID;
 
 /**
- * 管理员设密（{@code /auth setpassword}）测试。
- * <p>
- * 覆盖 {@code AuthCommands.setOfflinePassword} 的 P0 分支：按 UUID 为未注册玩家设密、
- * 为已有密码玩家重置（旧密码失效 + 免密记录清除）、按用户名解析已知玩家、两次密码不一致
- * 失败。
- * <p>
- * {@code setpassword} 要求权限 3，GameTest 玩家非 OP，故用服务器控制台 source 驱动
- * （{@link AuthGameTestBase#runCommandAsConsole}），成功/失败消息发往服务器日志，测试侧
- * 只断言落库结果。改密为异步 BCrypt：哈希后回主线程落库，需等待完成再断言。
+ * 管理员设密与删除（{@code /auth setpassword} / {@code /auth remove}）测试。
  */
 public class SetPasswordGameTest extends AuthGameTestBase {
 
@@ -36,7 +30,6 @@ public class SetPasswordGameTest extends AuthGameTestBase {
         UUID uuid = offlineUuid("SetPassUuid");
         helper.resetPlayerData(uuid);
         helper.runCommandAsConsole("/auth setpassword " + uuid + " newpass123 newpass123");
-        // BCrypt 哈希为异步：等待完成（落库）后再断言。
         helper.startSequence()
                 .thenExecuteAfter(20, () -> {
                     helper.assertTrue(OfflineAuthService.isOfflineRegistered(uuid),
@@ -74,7 +67,6 @@ public class SetPasswordGameTest extends AuthGameTestBase {
     static void setPasswordByUsername(AuthGameTestBase helper) {
         UUID uuid = offlineUuid("SetPassUser");
         helper.resetPlayerData(uuid);
-        // GameTest 玩家进服不经过登录握手 mixin，故手动创建已知玩家记录供用户名解析。
         KnownPlayerService.recordKnownPlayer(uuid, "SetPassUser", OnlineAuthService.LoginMode.OFFLINE);
         helper.runCommandAsConsole("/auth setpassword SetPassUser newpass123 newpass123");
         helper.startSequence()
@@ -95,9 +87,134 @@ public class SetPasswordGameTest extends AuthGameTestBase {
         helper.resetPlayerData(uuid);
         helper.registerPassword(uuid, "oldpass123");
         helper.runCommandAsConsole("/auth setpassword " + uuid + " aaa bbb");
-        // 密码对校验为同步：命令返回时错误消息已发送、数据库未动。
         helper.assertTrue(OfflineAuthService.verifyOfflinePassword(uuid, "oldpass123"),
                 "expected password unchanged after mismatch");
+        helper.succeed();
+    }
+
+    @GameTest
+    @EmptyTemplate
+    @TestHolder(description = { "管理员使用 Unicode、特殊符号与 Emoji 为玩家设密成功" })
+    static void setPasswordUnicodeSymbolEmojiSuccess(AuthGameTestBase helper) {
+        UUID uuid = offlineUuid("SetPassUnicode");
+        helper.resetPlayerData(uuid);
+        String password = "密码!@#\uD83D\uDE00";
+        helper.runCommandAsConsole("/auth setpassword " + uuid + " " + password + " " + password);
+        helper.startSequence()
+                .thenExecuteAfter(20, () -> {
+                    helper.assertTrue(OfflineAuthService.isOfflineRegistered(uuid),
+                            "expected Unicode password registered");
+                    helper.assertTrue(OfflineAuthService.verifyOfflinePassword(uuid, password),
+                            "expected Unicode password verifiable");
+                })
+                .thenSucceed();
+    }
+
+    @GameTest
+    @EmptyTemplate
+    @TestHolder(description = { "管理员对含中文与空格的用户名加引号执行 setpassword 与 remove" })
+    static void setPasswordAndRemoveQuotedNonAsciiAndSpacedUsername(AuthGameTestBase helper) {
+        String spacedName = "中文 玩家";
+        UUID uuid = offlineUuid(spacedName);
+        helper.resetPlayerData(uuid);
+        KnownPlayerService.recordKnownPlayer(uuid, spacedName, OnlineAuthService.LoginMode.OFFLINE);
+        String password = "密码!@#";
+
+        helper.runCommandAsConsole("/auth setpassword \"中文 玩家\" " + password + " " + password);
+        helper.startSequence()
+                .thenExecuteAfter(20, () -> {
+                    helper.assertTrue(OfflineAuthService.verifyOfflinePassword(uuid, password),
+                            "expected password set via quoted non-ASCII spaced username");
+                    helper.runCommandAsConsole("/auth remove \"中文 玩家\"");
+                    helper.assertTrue(!OfflineAuthService.isOfflineRegistered(uuid),
+                            "expected password removed via quoted non-ASCII spaced username");
+                    helper.assertTrue(KnownPlayerService.findKnownPlayer(uuid) == null,
+                            "expected known player entry removed");
+                })
+                .thenSucceed();
+    }
+
+    @GameTest
+    @EmptyTemplate
+    @TestHolder(description = { "/auth remove 无参或单尾随空格时返回格式引导" })
+    static void removeEmptyAndTrailingSpaceShowUsage(AuthGameTestBase helper) {
+        String expectedUsage = AuthTranslations.textForConfiguredLanguage("auth.error.usage.remove");
+        List<String> noArgMsgs = helper.runCommandAsAdminCapturing("/auth remove");
+        helper.assertTrue(noArgMsgs.contains(expectedUsage), "expected usage on 0 args, got " + noArgMsgs);
+        List<String> trailingSpaceMsgs = helper.runCommandAsAdminCapturing("/auth remove ");
+        helper.assertTrue(trailingSpaceMsgs.contains(expectedUsage),
+                "expected usage on trailing space, got " + trailingSpaceMsgs);
+        helper.succeed();
+    }
+
+    @GameTest
+    @EmptyTemplate
+    @TestHolder(description = { "setpassword 漏写目标玩家时绝不回显密码或触发 player_not_found" })
+    static void setPasswordMissingTargetDoesNotEchoPassword(AuthGameTestBase helper) {
+        String expectedUsage = AuthTranslations.textForConfiguredLanguage("auth.error.usage.setpassword");
+        String expectedMismatch = AuthTranslations.textForConfiguredLanguage("auth.error.password_mismatch");
+
+        List<String> noArgMsgs = helper.runCommandAsAdminCapturing("/auth setpassword");
+        helper.assertTrue(noArgMsgs.contains(expectedUsage), "expected usage on 0 args, got " + noArgMsgs);
+
+        List<String> trailingSpaceMsgs = helper.runCommandAsAdminCapturing("/auth setpassword ");
+        helper.assertTrue(trailingSpaceMsgs.contains(expectedUsage),
+                "expected usage on trailing space, got " + trailingSpaceMsgs);
+
+        List<String> oneSegMsgs = helper.runCommandAsAdminCapturing("/auth setpassword SecretPw");
+        helper.assertTrue(oneSegMsgs.contains(expectedUsage), "expected usage on 1 segment, got " + oneSegMsgs);
+        helper.assertTrue(oneSegMsgs.stream().noneMatch(msg -> msg.contains("SecretPw")),
+                "password must never be echoed in " + oneSegMsgs);
+
+        List<String> oneSegSpaceMsgs = helper.runCommandAsAdminCapturing("/auth setpassword SecretPw ");
+        helper.assertTrue(oneSegSpaceMsgs.contains(expectedUsage),
+                "expected usage on 1 segment with trailing space, got " + oneSegSpaceMsgs);
+        helper.assertTrue(oneSegSpaceMsgs.stream().noneMatch(msg -> msg.contains("SecretPw")),
+                "password must never be echoed in " + oneSegSpaceMsgs);
+
+        List<String> twoSegSameMsgs = helper.runCommandAsAdminCapturing("/auth setpassword SecretPw SecretPw");
+        helper.assertTrue(twoSegSameMsgs.contains(expectedUsage),
+                "expected usage on missing target with 2 identical segments, got " + twoSegSameMsgs);
+        helper.assertTrue(twoSegSameMsgs.stream().noneMatch(msg -> msg.contains("SecretPw")),
+                "password must never be echoed in " + twoSegSameMsgs);
+
+        List<String> threeSegMismatchMsgs = helper
+                .runCommandAsAdminCapturing("/auth setpassword SecretPw aaa bbb");
+        helper.assertTrue(threeSegMismatchMsgs.contains(expectedMismatch),
+                "expected mismatch before player lookup, got " + threeSegMismatchMsgs);
+        helper.assertTrue(threeSegMismatchMsgs.stream().noneMatch(msg -> msg.contains("SecretPw")),
+                "password must never be echoed as unknown player in " + threeSegMismatchMsgs);
+
+        helper.succeed();
+    }
+
+    @GameTest
+    @EmptyTemplate
+    @TestHolder(description = { "setpassword 与 remove 的 KNOWN_PLAYERS Tab 补全支持引号与自动转义" })
+    static void adminTargetTabCompletionSupportsQuotedAndEscapedNames(AuthGameTestBase helper) {
+        UUID asciiUuid = offlineUuid("TabAsciiUser");
+        UUID cjkUuid = offlineUuid("中文 空格用户");
+        helper.resetPlayerData(asciiUuid);
+        helper.resetPlayerData(cjkUuid);
+        KnownPlayerService.recordKnownPlayer(asciiUuid, "TabAsciiUser", OnlineAuthService.LoginMode.OFFLINE);
+        KnownPlayerService.recordKnownPlayer(cjkUuid, "中文 空格用户", OnlineAuthService.LoginMode.OFFLINE);
+
+        List<String> setAscii = helper.completeCommandAsAdmin("/auth setpassword Tab");
+        helper.assertTrue(setAscii.contains("TabAsciiUser"), "expected TabAsciiUser in " + setAscii);
+
+        List<String> removeAscii = helper.completeCommandAsAdmin("/auth remove Tab");
+        helper.assertTrue(removeAscii.contains("TabAsciiUser"), "expected TabAsciiUser in " + removeAscii);
+
+        List<String> setUnquotedCjk = helper.completeCommandAsAdmin("/auth setpassword 中文");
+        helper.assertTrue(setUnquotedCjk.contains("\"中文 空格用户\""),
+                "expected quoted suggestion in " + setUnquotedCjk);
+
+        List<String> removeQuotedCjk = helper.completeCommandAsAdmin("/auth remove \"中文");
+        helper.assertTrue(removeQuotedCjk.contains("\"中文 空格用户\""),
+                "expected quoted suggestion when prefix starts with quote, got " + removeQuotedCjk);
+
+        helper.resetPlayerData(asciiUuid);
+        helper.resetPlayerData(cjkUuid);
         helper.succeed();
     }
 }

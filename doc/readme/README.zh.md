@@ -115,8 +115,8 @@ auto_detect_player_language = true
 | `offline_login.login_timeout_minutes` | 已注册离线玩家在待登录状态下的超时时间。 |
 | `offline_login.prompt_interval_seconds` | 待认证阶段重复提示注册或登录命令的间隔。 |
 | `offline_login.bcrypt_cost` | 离线密码哈希使用的 BCrypt 开销因子。 |
-| `offline_login.min_password_length` | 最小密码长度（默认 1，范围 1–72）。BCrypt 输入限制为 72 字节。 |
-| `offline_login.max_password_length` | 最大密码长度（默认 72，范围 1–72）。BCrypt 输入限制为 72 字节。 |
+| `offline_login.min_password_length` | 最小密码长度（按 Unicode 字符数计算，默认 1，范围 1–72）。超过 72 UTF-8 字节的密码会被 BCrypt 拒绝。 |
+| `offline_login.max_password_length` | 最大密码长度（按 Unicode 字符数计算，默认 72，范围 1–72）。超过 72 UTF-8 字节的密码会被 BCrypt 拒绝。 |
 | `offline_login.password_blacklist_path` | 外部密码黑名单文件路径。文件格式为每行一个密码，`#` 开头为注释行。文件不存在时首次启动会自动从内置资源创建。相对路径按服务器根目录解析。默认生成 `mixauth/password_blacklist.txt`。 |
 | `online_validation.connect_timeout_seconds` | 连接 Mojang 服务时的超时时间。 |
 | `online_validation.request_timeout_seconds` | 请求 Mojang 服务时的超时时间。 |
@@ -144,8 +144,8 @@ auto_detect_player_language = true
 
 | 命令 | 说明 |
 | --- | --- |
-| `auth setpassword <UUID\|用户名> <密码> <确认密码>` | 为指定玩家设置或重置离线密码。 |
-| `auth remove <UUID\|用户名>` | 彻底清除指定玩家的所有存储数据（已知名单、离线密码、封禁记录、免密记录）。下次加入服务器时将回到首次登录状态。 |
+| `auth setpassword <UUID\|用户名> <密码> <确认密码>` | 为指定玩家设置或重置离线密码。若用户名包含非 ASCII 字符或空格，请用引号包裹（如 `"中文 玩家"`）；Tab 补全会自动添加引号与转义。 |
+| `auth remove <UUID\|用户名>` | 彻底清除指定玩家的所有存储数据（已知名单、离线密码、封禁记录、免密记录）。下次加入服务器时将回到首次登录状态。若用户名包含非 ASCII 字符或空格，请用引号包裹；Tab 补全会自动添加引号与转义。 |
 
 ## 构建打包
 
