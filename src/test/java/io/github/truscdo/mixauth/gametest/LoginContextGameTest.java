@@ -1,7 +1,10 @@
 package io.github.truscdo.mixauth.gametest;
 
+import com.mojang.authlib.GameProfile;
+import io.github.truscdo.mixauth.KnownPlayerService;
 import io.github.truscdo.mixauth.login.LoginContext;
 import io.github.truscdo.mixauth.login.LoginContexts;
+import io.github.truscdo.mixauth.login.LoginHandoffService;
 import io.github.truscdo.mixauth.offline.OfflineAuthSessionService;
 import io.github.truscdo.mixauth.online.OnlineAuthService;
 import net.minecraft.gametest.framework.GameTest;
@@ -124,5 +127,38 @@ public class LoginContextGameTest extends AuthGameTestBase {
                 .thenExecuteAfter(1, () -> helper.assertTrue(!player.connection.getConnection().isConnected(),
                         "username mismatch must disconnect"))
                 .thenSucceed();
+    }
+
+    @GameTest
+    @EmptyTemplate
+    @TestHolder(description = { "重复交接在同一连接已被占位时拒绝且不污染数据库记录" })
+    static void duplicateHandoffRefusedBeforeRecording(AuthGameTestBase helper) {
+        String firstUser = "HandoffFirst";
+        String secondUser = "HandoffSecond";
+        UUID firstUuid = AuthGameTestBase.offlineUuid(firstUser);
+        UUID secondUuid = UUID.randomUUID();
+        UUID secondCanonicalUuid = AuthGameTestBase.offlineUuid(secondUser);
+        helper.resetPlayerData(firstUuid);
+        helper.resetPlayerData(secondUuid);
+        helper.resetPlayerData(secondCanonicalUuid);
+
+        GameTestPlayer player = helper.joinServer(firstUser, firstUuid, OnlineAuthService.LoginMode.ONLINE, FAKE_IP);
+        boolean firstPublished = LoginHandoffService.completeOfflineLogin(
+                player.connection.getConnection(), firstUuid, new GameProfile(firstUuid, firstUser));
+        boolean duplicateOffline = LoginHandoffService.completeOfflineLogin(
+                player.connection.getConnection(), secondUuid, new GameProfile(secondCanonicalUuid, secondUser));
+        boolean duplicateOnline = LoginHandoffService.completeOnlineLogin(
+                player.connection.getConnection(), secondUuid, new GameProfile(secondUuid, secondUser));
+
+        helper.assertTrue(firstPublished, "first handoff should publish");
+        helper.assertTrue(!duplicateOffline, "duplicate offline handoff must be refused");
+        helper.assertTrue(!duplicateOnline, "duplicate online handoff must be refused");
+        helper.assertTrue(KnownPlayerService.findKnownPlayer(secondCanonicalUuid) == null,
+                "refused duplicate offline handoff must not write known_players");
+        helper.assertTrue(KnownPlayerService.findOfflineClientAlias(secondCanonicalUuid, secondUuid) == null,
+                "refused duplicate offline handoff must not write offline_client_aliases");
+        helper.assertTrue(KnownPlayerService.findKnownPlayer(secondUuid) == null,
+                "refused duplicate online handoff must not write known_players");
+        helper.succeed();
     }
 }

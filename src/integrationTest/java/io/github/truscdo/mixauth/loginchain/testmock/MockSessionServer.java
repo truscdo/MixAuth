@@ -99,6 +99,10 @@ public final class MockSessionServer {
 
         switch (profileMode) {
             case "404" -> send(exchange, 404, "{\"path\":\"/minecraft/profile/lookup/name/" + name + "\"}");
+            case "slow404" -> {
+                sleepQuietly(400L);
+                send(exchange, 404, "{\"path\":\"/minecraft/profile/lookup/name/" + name + "\"}");
+            }
             case "429" -> send(exchange, 429, "{\"error\":\"TooManyRequestsException\"}");
             case "500" -> send(exchange, 500, "{\"error\":\"InternalServerError\"}");
             case "malformed" -> send(exchange, 200, "{ this is not valid json");
@@ -122,9 +126,21 @@ public final class MockSessionServer {
 
         switch (hasJoinedMode) {
             case "404" -> send(exchange, 404, "{\"error\":\"NotFound\"}");
+            case "slow" -> {
+                sleepQuietly(400L);
+                send(exchange, 200, profileJson(username, true));
+            }
             case "500" -> send(exchange, 500, "{\"error\":\"InternalServerError\"}");
             case "malformed" -> send(exchange, 200, "{ not json");
             default -> send(exchange, 200, profileJson(username, true));
+        }
+    }
+
+    private static void sleepQuietly(long millis) {
+        try {
+            Thread.sleep(millis);
+        } catch (InterruptedException interruptedException) {
+            Thread.currentThread().interrupt();
         }
     }
 

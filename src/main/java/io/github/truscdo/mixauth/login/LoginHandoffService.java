@@ -3,11 +3,13 @@ package io.github.truscdo.mixauth.login;
 import com.mojang.authlib.GameProfile;
 import io.github.truscdo.mixauth.compat.ProfileCompat;
 import io.github.truscdo.mixauth.offline.OfflineAuthService;
+import io.github.truscdo.mixauth.offline.PlayerIdentityService;
 import io.github.truscdo.mixauth.online.OnlineAuthService;
 import net.minecraft.network.Connection;
 
 import java.util.Objects;
 import java.util.UUID;
+import java.util.function.BooleanSupplier;
 
 public final class LoginHandoffService {
     private LoginHandoffService() {
@@ -18,8 +20,10 @@ public final class LoginHandoffService {
             UUID requestedProfileId,
             GameProfile authenticatedProfile) {
         ProfileIdentity identity = validate(connection, requestedProfileId, authenticatedProfile);
-        OnlineAuthService.recordOnlineLogin(authenticatedProfile);
-        return publish(connection, requestedProfileId, identity, OnlineAuthService.LoginMode.ONLINE);
+        return publishThenRecord(
+                () -> publish(connection, requestedProfileId, identity, OnlineAuthService.LoginMode.ONLINE),
+                () -> LoginContexts.clear(connection),
+                () -> OnlineAuthService.recordOnlineLogin(authenticatedProfile));
     }
 
     public static boolean completeOfflineLogin(
@@ -27,8 +31,29 @@ public final class LoginHandoffService {
             UUID requestedProfileId,
             GameProfile canonicalOfflineProfile) {
         ProfileIdentity identity = validate(connection, requestedProfileId, canonicalOfflineProfile);
-        OfflineAuthService.recordOfflineLogin(canonicalOfflineProfile, requestedProfileId);
-        return publish(connection, requestedProfileId, identity, OnlineAuthService.LoginMode.OFFLINE);
+        if (!identity.uuid().equals(PlayerIdentityService.resolvePlayerUuid(identity.username()))) {
+            throw new IllegalArgumentException("Invalid canonical offline profile");
+        }
+        return publishThenRecord(
+                () -> publish(connection, requestedProfileId, identity, OnlineAuthService.LoginMode.OFFLINE),
+                () -> LoginContexts.clear(connection),
+                () -> OfflineAuthService.recordOfflineLogin(canonicalOfflineProfile, requestedProfileId));
+    }
+
+    static boolean publishThenRecord(
+            BooleanSupplier publisher,
+            Runnable rollback,
+            Runnable recorder) {
+        if (!publisher.getAsBoolean()) {
+            return false;
+        }
+        try {
+            recorder.run();
+            return true;
+        } catch (RuntimeException | Error failure) {
+            rollback.run();
+            throw failure;
+        }
     }
 
     private static ProfileIdentity validate(

@@ -33,6 +33,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.function.Consumer;
 
 /**
  * 基于 MCProtocolLib 的纯 Java 无头客户端驱动，替代外部 MCC 进程。
@@ -50,27 +51,50 @@ public final class McClientDriver {
     }
 
     public static ClientRun launchOffline(String id, String username) throws IOException {
+        return launchOffline(id, username, (Consumer<Session>) null);
+    }
+
+    public static ClientRun launchOffline(String id, String username, Consumer<Session> sessionCustomizer)
+            throws IOException {
         Processes.log("  Client start (offline): " + id + " user=" + username);
         MinecraftProtocol protocol = new MinecraftProtocol(username);
-        return connectClient(id, protocol, false);
+        return connectClient(id, protocol, false, sessionCustomizer);
     }
 
     public static ClientRun launchOffline(String id, String username, UUID clientUuid) throws IOException {
+        return launchOffline(id, username, clientUuid, null);
+    }
+
+    public static ClientRun launchOffline(
+            String id,
+            String username,
+            UUID clientUuid,
+            Consumer<Session> sessionCustomizer) throws IOException {
         Processes.log("  Client start (offline uuid=" + clientUuid + "): " + id + " user=" + username);
         MinecraftProtocol protocol = new MinecraftProtocol(new GameProfile(clientUuid, username), null);
-        return connectClient(id, protocol, false);
+        return connectClient(id, protocol, false, sessionCustomizer);
     }
 
     public static ClientRun launchYggdrasil(String id, String username) throws IOException {
+        return launchYggdrasil(id, username, null);
+    }
+
+    public static ClientRun launchYggdrasil(
+            String id,
+            String username,
+            Consumer<Session> sessionCustomizer) throws IOException {
         Processes.log("  Client start (yggdrasil): " + id + " user=" + username);
         AuthResult auth = authenticateWithMock(username);
         MinecraftProtocol protocol = new MinecraftProtocol(
                 new GameProfile(auth.profileUuid(), username), auth.accessToken());
-        return connectClient(id, protocol, true);
+        return connectClient(id, protocol, true, sessionCustomizer);
     }
 
-    private static ClientRun connectClient(String id, MinecraftProtocol protocol, boolean yggdrasil)
-            throws IOException {
+    private static ClientRun connectClient(
+            String id,
+            MinecraftProtocol protocol,
+            boolean yggdrasil,
+            Consumer<Session> sessionCustomizer) throws IOException {
         Path base = LoginChainRunDir.clientBase();
         Files.createDirectories(base);
         Path out = outLog(id);
@@ -82,6 +106,9 @@ public final class McClientDriver {
             session.setFlag(MinecraftConstants.SESSION_SERVICE_KEY, new MockYggdrasilSessionService());
         }
         McSessionCompat.installCompatFixes(session, protocol);
+        if (sessionCustomizer != null) {
+            sessionCustomizer.accept(session);
+        }
 
         ClientRun run = new ClientRun(id, out, session);
         run.attachListener();

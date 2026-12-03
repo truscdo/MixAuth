@@ -131,32 +131,16 @@ public final class OnlineHandshakeValidationService {
         }
     }
 
-    public static PendingKeyState pendingKeyState(Connection connection) {
-        PendingHandshakeRegistry.PendingHandshake pendingHandshake = PendingHandshakeRegistry.get(connection);
-        if (pendingHandshake == null) {
-            PendingHandshakeRegistry.cleanupExpiredEntries();
-            return PendingKeyState.NONE;
-        }
-
-        if (PendingHandshakeRegistry.isExpired(pendingHandshake, System.currentTimeMillis())) {
-            return PendingKeyState.EXPIRED;
-        }
-
-        PendingHandshakeRegistry.cleanupExpiredEntries();
-        return PendingKeyState.PRESENT;
-    }
-
     public static ValidationResult handleKey(
             Connection connection,
             ServerboundKeyPacket packet) throws CryptException {
-        PendingHandshakeRegistry.PendingHandshake pendingHandshake = PendingHandshakeRegistry.get(connection);
+        PendingHandshakeRegistry.PendingHandshake pendingHandshake = PendingHandshakeRegistry.remove(connection);
         if (pendingHandshake == null) {
             PendingHandshakeRegistry.cleanupExpiredEntries();
             return ValidationResult.missingPending();
         }
 
         if (PendingHandshakeRegistry.isExpired(pendingHandshake, System.currentTimeMillis())) {
-            PendingHandshakeRegistry.remove(connection);
             PendingHandshakeRegistry.cleanupExpiredEntries();
             return ValidationResult.handshakeTimedOut(pendingHandshake.username());
         }
@@ -166,7 +150,6 @@ public final class OnlineHandshakeValidationService {
                 pendingHandshake.challenge(),
                 pendingHandshake.keyPair().getPrivate());
         if (!challengeValid) {
-            PendingHandshakeRegistry.remove(connection);
             return ValidationResult.invalidChallenge(pendingHandshake.username());
         }
 
@@ -205,15 +188,19 @@ public final class OnlineHandshakeValidationService {
             String username,
             UUID profileId,
             String serverHash,
-            boolean ready,
+            Status status,
             AuthLocalizedText failureReason,
             long createdAt) {
+        public boolean ready() {
+            return status == Status.READY;
+        }
+
         public static ValidationResult readyForHasJoined(
                 String username,
                 UUID profileId,
                 String serverHash,
                 long createdAt) {
-            return new ValidationResult(username, profileId, serverHash, true, null, createdAt);
+            return new ValidationResult(username, profileId, serverHash, Status.READY, null, createdAt);
         }
 
         public static ValidationResult invalidChallenge(String username) {
@@ -221,7 +208,7 @@ public final class OnlineHandshakeValidationService {
                     username,
                     null,
                     "",
-                    false,
+                    Status.INVALID_CHALLENGE,
                     AuthLocalizedText.of("auth.validation.reason.client_verification_failed"),
                     0L);
         }
@@ -231,7 +218,7 @@ public final class OnlineHandshakeValidationService {
                     username,
                     null,
                     "",
-                    false,
+                    Status.HANDSHAKE_TIMED_OUT,
                     AuthLocalizedText.of("auth.validation.reason.handshake_timed_out"),
                     0L);
         }
@@ -241,15 +228,16 @@ public final class OnlineHandshakeValidationService {
                     "",
                     null,
                     "",
-                    false,
-                    AuthLocalizedText.of("auth.validation.reason.client_verification_failed"),
+                    Status.MISSING_PENDING,
+                    AuthLocalizedText.of("auth.validation.reason.unexpected_key_packet"),
                     0L);
         }
-    }
 
-    public enum PendingKeyState {
-        NONE,
-        PRESENT,
-        EXPIRED
+        public enum Status {
+            READY,
+            MISSING_PENDING,
+            HANDSHAKE_TIMED_OUT,
+            INVALID_CHALLENGE
+        }
     }
 }
