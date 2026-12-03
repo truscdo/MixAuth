@@ -114,8 +114,8 @@ public class LoginStateValidationIT extends LoginChainITBase {
                         }
                     }
                 }))) {
-            assertTrue(r.awaitDisconnectReason("Unexpected key packet", 60),
-                    () -> failMsg("unexpected key packet", "Unexpected key packet", r));
+            assertTrue(r.awaitDisconnectReason("multiplayer.disconnect.invalid_packet", 60),
+                    () -> failMsg("unexpected key packet", "multiplayer.disconnect.invalid_packet", r));
             assertTrue(r.awaitServerLog("auth unexpected key packet from", 30),
                     () -> failMsgServer("auth unexpected key packet from", r));
         }
@@ -156,8 +156,8 @@ public class LoginStateValidationIT extends LoginChainITBase {
                             }
                         }
                     }))) {
-                assertTrue(r.awaitDisconnectReason("Unexpected key packet", 90),
-                        () -> failMsg("duplicate key packet", "Unexpected key packet", r));
+                assertTrue(r.awaitDisconnectReason("multiplayer.disconnect.invalid_packet", 90),
+                        () -> failMsg("duplicate key packet", "multiplayer.disconnect.invalid_packet", r));
                 assertTrue(r.awaitServerLog("Duplicate key packet from " + username, 30),
                         () -> failMsgServer("Duplicate key packet from " + username, r));
                 assertFalse(r.awaitServerLog("Duplicate handler name", 1),

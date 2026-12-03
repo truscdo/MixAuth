@@ -229,7 +229,7 @@ public final class OnlineHandshakeValidationService {
                     null,
                     "",
                     Status.MISSING_PENDING,
-                    AuthLocalizedText.of("auth.validation.reason.unexpected_key_packet"),
+                    null,
                     0L);
         }
 

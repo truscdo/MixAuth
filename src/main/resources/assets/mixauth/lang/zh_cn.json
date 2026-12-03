@@ -14,11 +14,6 @@
     "auth.message.login_success": "§a登录成功",
     "auth.prompt.register": "§6你尚未注册，请输入 §e/register <密码> <重复密码> §6完成注册",
     "auth.prompt.login": "§6该账号已注册，请输入 §e/login <密码> §6完成登录",
-    "auth.command.online_add.success": "§a已将 §f%s §a加入正版模式名单",
-    "auth.command.online_add.failure": "§c加入正版模式名单失败：§f%s",
-    "auth.command.online_remove.success": "§a已将 §f%s §a移出正版模式名单",
-    "auth.command.online_remove.not_listed": "§7%s §7不在正版模式名单中",
-    "auth.command.online_remove.failure": "§c移除正版模式名单失败：§f%s",
     "auth.command.failure.internal": "§c服务器内部错误，请查看服务端日志",
     "auth.error.server_busy": "§c服务器繁忙，请稍后再试",
     "auth.error.missing_username": "§c必须提供用户名",
@@ -69,6 +64,5 @@
     "auth.validation.reason.client_verification_failed": "§c客户端正版验证失败，请检查账号登录状态",
     "auth.validation.reason.handshake_timed_out": "§c正版握手超时，请重新进入服务器后再试",
     "auth.validation.reason.missing_username": "§c客户端未提供有效的用户名",
-    "auth.validation.reason.server_internal_error": "§c服务器内部验证错误",
-    "auth.validation.reason.unexpected_key_packet": "§c意外的密钥交换数据包"
+    "auth.validation.reason.server_internal_error": "§c服务器内部验证错误"
 }

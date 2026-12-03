@@ -202,8 +202,7 @@ abstract class ServerLoginPacketListenerImplMixin {
             OnlineHandshakeValidationService.clear(this.connection);
             AUTH_LOGGER.warn("Duplicate key packet from {} ({}), disconnecting",
                     this.requestedUsername, this.connection.getRemoteAddress());
-            this.disconnect(AuthTranslations.componentForConfiguredLanguage(
-                    "auth.validation.reason.unexpected_key_packet"));
+            this.disconnect(Component.translatable("multiplayer.disconnect.invalid_packet"));
             return;
         }
 
@@ -211,8 +210,7 @@ abstract class ServerLoginPacketListenerImplMixin {
             ValidationResult validationResult = OnlineHandshakeValidationService.handleKey(this.connection, packet);
             if (validationResult.status() == ValidationResult.Status.MISSING_PENDING) {
                 AUTH_LOGGER.warn("auth unexpected key packet from {}, no pending handshake", this.requestedUsername);
-                this.disconnect(AuthTranslations.componentForConfiguredLanguage(
-                        "auth.validation.reason.unexpected_key_packet"));
+                this.disconnect(Component.translatable("multiplayer.disconnect.invalid_packet"));
                 return;
             }
             if (!validationResult.ready()) {
