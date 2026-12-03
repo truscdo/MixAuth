@@ -22,7 +22,8 @@
 
 - **密码处理**：BCrypt 往返、盐随机性、cost 编码、fail-closed（含超 72 字节不抛异常拒绝）、UTF-8 多字节及组合 Emoji 密码往返。
 - **策略校验**：Unicode 码点长度边界、BCrypt 72 字节互斥报错（`TOO_LONG` / `TOO_MANY_BYTES`）、黑名单命中。
-- **命令解析与目标补全**：`PasswordCommandParser` 单/双密码解析、全角空格/零宽/双向控制符/孤立代理项/`§` 拒绝及 ZWJ 放行；`PlayerTargetResolver` 前导引号剥离与自动转义建议。
+- **用户名与密码过滤器**：`UsernameFilter`（原版 `StringUtil.isValidPlayerName` ASCII 校验、Unicode UTF-16 长度与不可见/控制/`§`/格式字符拦截、`ALLOW`/`LEGACY_ONLY`/`BLOCK` 三态策略）与 `PasswordCharacterFilter`（`0x00`–`0x80` ASCII 边界、非 ASCII 拒绝与非法字符优先级）。
+- **命令解析与目标补全**：`PasswordCommandParser` 单/双密码解析、ASCII/Unicode 模式与三态策略路由、全角空格/零宽/双向控制符/孤立代理项/`§`/CGJ/非字符拒绝及 ZWJ 放行；`PlayerTargetResolver` 前导引号剥离与自动转义建议。
 - **多语言一致性**：5 套语言文件（`zh_cn`/`en_us`/`es_es`/`pt_br`/`ru_ru`）键集合、非空及 `%s` 占位符数量一致性。
 - **缓存与密钥**：内存占用估算、RSA 密钥对预生成缓存（补货、阻塞、互不相同）。
 - **离线 UUID 检测**：标准/PCL/正版 UUID 及边界输入。

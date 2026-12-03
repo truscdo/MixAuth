@@ -47,6 +47,7 @@
     "auth.error.password_policy.too_many_bytes": "§cДлина пароля в UTF-8 не должна превышать §f%s §cбайт.",
     "auth.error.password_policy.blacklisted": "\u00a7c\u042d\u0442\u043e\u0442 \u043f\u0430\u0440\u043e\u043b\u044c \u0441\u043b\u0438\u0448\u043a\u043e\u043c \u0440\u0430\u0441\u043f\u0440\u043e\u0441\u0442\u0440\u0430\u043d\u0451\u043d. \u0412\u044b\u0431\u0435\u0440\u0438\u0442\u0435 \u0431\u043e\u043b\u0435\u0435 \u043d\u0430\u0434\u0451\u0436\u043d\u044b\u0439 \u043f\u0430\u0440\u043e\u043b\u044c.",
     "auth.error.password_illegal_characters": "§cПароль содержит недопустимые пробельные, управляющие/невидимые символы или символ §.",
+    "auth.error.password_ascii_only": "§cНа этом сервере пароли могут содержать только печатные символы ASCII.",
     "auth.error.usage.login": "§cИспользование: §e/login <пароль> §c(пароль не должен содержать пробелов).",
     "auth.error.usage.register": "§cИспользование: §e/register <пароль> <подтверждение> §c(пароль не должен содержать пробелов).",
     "auth.error.usage.changepassword": "§cИспользование: §e/auth changepassword <новыйПароль> <подтверждение> §c(пароль не должен содержать пробелов).",

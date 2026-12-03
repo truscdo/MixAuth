@@ -93,6 +93,8 @@ bcrypt_cost = 12
 min_password_length = 1
 max_password_length = 72
 password_blacklist_path = "mixauth/password_blacklist.txt"
+unicode_username_policy = "BLOCK"
+unicode_password_policy = "ALLOW"
 
 [online_validation]
 connect_timeout_seconds = 10
@@ -118,6 +120,8 @@ auto_detect_player_language = true
 | `offline_login.min_password_length` | Минимальная длина пароля в символах Unicode (по умолчанию 1, диапазон 1–72). Пароли длиннее 72 байт UTF-8 отклоняются BCrypt. |
 | `offline_login.max_password_length` | Максимальная длина пароля в символах Unicode (по умолчанию 72, диапазон 1–72). Пароли длиннее 72 байт UTF-8 отклоняются BCrypt. |
 | `offline_login.password_blacklist_path` | Путь к внешнему файлу чёрного списка паролей. Указывайте по одному паролю на строку; строки, начинающиеся с `#`, считаются комментариями. Если файл отсутствует при первом запуске, мод создаёт его автоматически из встроенных ресурсов. Относительные пути разрешаются относительно корневого каталога сервера. По умолчанию создаётся `mixauth/password_blacklist.txt`. |
+| `offline_login.unicode_username_policy` | Политика для не-ASCII имён игроков в офлайн-режиме (`ALLOW`, `LEGACY_ONLY` или `BLOCK`, по умолчанию `BLOCK`). `BLOCK` разрешает только печатный ASCII ванильного формата (`StringUtil.isValidPlayerName`); `LEGACY_ONLY` пропускает только уже зарегистрированные в `offline_users` аккаунты, прошедшие фильтр безопасности Unicode; `ALLOW` разрешает любые безопасные имена Unicode длиной 1–16 единиц UTF-16. Примечание: нормализация NFC не выполняется (различие NFD и NFC на разных устройствах даст разные офлайн-UUID), ванильные команды вроде `/tp` или `/ban` требуют `@a[name="..."]` или UUID, а фильтрация символов не защищает полностью от подмены похожими символами (гомоглифами). |
+| `offline_login.unicode_password_policy` | Политика для не-ASCII офлайн-паролей (`ALLOW`, `LEGACY_ONLY` или `BLOCK`, по умолчанию `ALLOW`). `ALLOW` разрешает пароли Unicode во всех командах; `LEGACY_ONLY` требует печатный ASCII (`0x21`–`0x7E`) в `/register`, `/auth changepassword` и `/auth setpassword`, сохраняя возможность входа со старыми Unicode-паролями через `/login`; `BLOCK` также требует печатный ASCII в `/login`. |
 | `online_validation.connect_timeout_seconds` | Тайм-аут подключения к сервисам Mojang. |
 | `online_validation.request_timeout_seconds` | Тайм-аут запросов к сервисам Mojang. |
 | `online_validation.pending_handshake_ttl_seconds` | Время хранения ожидающего онлайн-рукопожатия во время входа. |

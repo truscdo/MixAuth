@@ -96,7 +96,7 @@ abstract class ServerLoginPacketListenerImplMixin {
 
         String username = packet.name();
         UUID clientUuid = packet.profileId();
-        if (!PlayerIdentityService.isValidUsername(username) || clientUuid == null) {
+        if (clientUuid == null || !PlayerIdentityService.isAllowedUsername(username)) {
             AUTH_LOGGER.warn("Invalid Login Start identity from {}: usernameLength={}, clientUuid={}",
                     this.connection.getRemoteAddress(),
                     username == null ? -1 : username.length(),

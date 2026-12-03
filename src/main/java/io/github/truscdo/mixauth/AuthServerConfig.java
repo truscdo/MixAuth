@@ -62,6 +62,14 @@ public final class AuthServerConfig {
         return VALUES.passwordBlacklistPath.get();
     }
 
+    public static UnicodePolicy unicodeUsernamePolicy() {
+        return VALUES.unicodeUsernamePolicy.get();
+    }
+
+    public static UnicodePolicy unicodePasswordPolicy() {
+        return VALUES.unicodePasswordPolicy.get();
+    }
+
     public static String defaultLanguage() {
         return AuthLanguages.normalizeSupportedLanguage(VALUES.defaultLanguage.get());
     }
@@ -101,6 +109,8 @@ public final class AuthServerConfig {
         final ModConfigSpec.IntValue minPasswordLength;
         final ModConfigSpec.IntValue maxPasswordLength;
         final ModConfigSpec.ConfigValue<String> passwordBlacklistPath;
+        final ModConfigSpec.EnumValue<UnicodePolicy> unicodeUsernamePolicy;
+        final ModConfigSpec.EnumValue<UnicodePolicy> unicodePasswordPolicy;
         final ModConfigSpec.IntValue mojangConnectTimeoutSeconds;
         final ModConfigSpec.IntValue mojangRequestTimeoutSeconds;
         final ModConfigSpec.IntValue pendingHandshakeTtlSeconds;
@@ -148,6 +158,25 @@ public final class AuthServerConfig {
                     .comment(
                             "Path to an external password blacklist file, one password per line. Lines starting with # are skipped. If the file does not exist, the built-in blacklist is copied to this path on first load. Relative paths are resolved from the server root.")
                     .define("password_blacklist_path", "mixauth/password_blacklist.txt");
+            unicodeUsernamePolicy = builder
+                    .comment(
+                            "Policy for non-ASCII (Unicode) offline usernames (1-16 UTF-16 code units; whitespace, control chars, '§', format/zero-width chars, surrogates, and invisible fillers are always blocked).",
+                            "ALLOW: allow new and existing Unicode usernames.",
+                            "LEGACY_ONLY: allow only already-registered offline accounts in offline_users whose usernames still pass the Unicode safety filter; reject new Unicode usernames.",
+                            "BLOCK: allow only vanilla printable ASCII usernames (StringUtil.isValidPlayerName).",
+                            "Consequences when enabling ALLOW or LEGACY_ONLY:",
+                            "1. No NFC normalization: offline UUIDs are computed from raw UTF-8 bytes ('OfflinePlayer:<username>'). Switching devices or IMEs (e.g. macOS NFD vs Windows NFC) can produce different bytes and thus a different offline UUID/account.",
+                            "2. Vanilla command limitations: vanilla commands (/tp, /op, /ban, /whitelist) do not directly accept non-ASCII names; use @a[name=\"...\"] or UUIDs instead (MixAuth /auth setpassword and /auth remove support quoted names).",
+                            "3. Homoglyph spoofing: visually similar characters across scripts (e.g. Cyrillic 'А' vs Latin 'A') cannot be completely prevented by character filtering alone.")
+                    .defineEnum("unicode_username_policy", UnicodePolicy.BLOCK);
+            unicodePasswordPolicy = builder
+                    .comment(
+                            "Policy for non-ASCII (Unicode) offline passwords.",
+                            "ALLOW: allow Unicode passwords in all commands (/register, /login, /auth changepassword, /auth setpassword).",
+                            "LEGACY_ONLY: require printable ASCII (0x21-0x7E) when creating or changing passwords (/register, /auth changepassword, /auth setpassword), while still allowing existing Unicode passwords in /login.",
+                            "BLOCK: require printable ASCII (0x21-0x7E) in all commands including /login; existing Unicode-password accounts will require an admin reset via /auth setpassword.",
+                            "Notes: passwords ARE NFC-normalized before comparison/hashing and remain subject to BCrypt's 72 UTF-8 byte limit (multi-byte characters consume more bytes than ASCII).")
+                    .defineEnum("unicode_password_policy", UnicodePolicy.ALLOW);
 
             builder.pop();
             builder.push("online_validation");

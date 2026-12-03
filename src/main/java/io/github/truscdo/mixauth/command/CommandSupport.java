@@ -93,7 +93,8 @@ public final class CommandSupport {
      * 解析单密码命令参数（如 {@code /login}），失败时发送对应提示并返回 null。
      */
     public static String parseSinglePassword(CommandSourceStack source, String rawInput) {
-        PasswordCommandParser.SingleResult result = PasswordCommandParser.parseSingle(rawInput);
+        boolean allowUnicode = PasswordCommandParser.allowsUnicodeForLogin(AuthServerConfig.unicodePasswordPolicy());
+        PasswordCommandParser.SingleResult result = PasswordCommandParser.parseSingle(rawInput, allowUnicode);
         if (result instanceof PasswordCommandParser.SingleResult.Success success) {
             return success.password();
         }
@@ -101,6 +102,7 @@ public final class CommandSupport {
         String messageKey = switch (reason) {
             case EMPTY -> "auth.error.password_blank";
             case ILLEGAL_CHARACTER -> "auth.error.password_illegal_characters";
+            case NON_ASCII_NOT_ALLOWED -> "auth.error.password_ascii_only";
             case INVALID_SEGMENT_COUNT -> "auth.error.usage.login";
         };
         source.sendFailure(AuthTranslations.componentForSource(source, messageKey));
@@ -111,11 +113,15 @@ public final class CommandSupport {
      * 解析并校验双密码命令参数（一致性和密码策略），失败时发送对应提示并返回 null。
      */
     public static String parseAndValidatePasswordPair(CommandSourceStack source, String rawInput, String usageKey) {
-        PasswordCommandParser.PairResult result = PasswordCommandParser.parsePair(rawInput);
+        boolean allowUnicode = PasswordCommandParser
+                .allowsUnicodeForNewPassword(AuthServerConfig.unicodePasswordPolicy());
+        PasswordCommandParser.PairResult result = PasswordCommandParser.parsePair(rawInput, allowUnicode);
         if (result instanceof PasswordCommandParser.PairResult.Failure failure) {
-            String messageKey = failure.reason() == PasswordCommandParser.FailureReason.ILLEGAL_CHARACTER
-                    ? "auth.error.password_illegal_characters"
-                    : usageKey;
+            String messageKey = switch (failure.reason()) {
+                case ILLEGAL_CHARACTER -> "auth.error.password_illegal_characters";
+                case NON_ASCII_NOT_ALLOWED -> "auth.error.password_ascii_only";
+                case EMPTY, INVALID_SEGMENT_COUNT -> usageKey;
+            };
             source.sendFailure(AuthTranslations.componentForSource(source, messageKey));
             return null;
         }

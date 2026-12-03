@@ -47,6 +47,7 @@
     "auth.error.password_policy.too_many_bytes": "\u00a7cA senha excede o limite de \u00a7f%s \u00a7cbytes em UTF-8.",
     "auth.error.password_policy.blacklisted": "\u00a7cEsta senha \u00e9 muito comum. Escolha uma senha mais segura.",
     "auth.error.password_illegal_characters": "\u00a7cA senha cont\u00e9m espa\u00e7os n\u00e3o suportados, caracteres de controle/invis\u00edveis ou \u00a7.",
+    "auth.error.password_ascii_only": "\u00a7cAs senhas neste servidor podem conter apenas caracteres ASCII imprim\u00edveis.",
     "auth.error.usage.login": "\u00a7cUso: \u00a7e/login <senha> \u00a7c(senhas n\u00e3o podem conter espa\u00e7os).",
     "auth.error.usage.register": "\u00a7cUso: \u00a7e/register <senha> <confirmarSenha> \u00a7c(senhas n\u00e3o podem conter espa\u00e7os).",
     "auth.error.usage.changepassword": "\u00a7cUso: \u00a7e/auth changepassword <novaSenha> <confirmarNovaSenha> \u00a7c(senhas n\u00e3o podem conter espa\u00e7os).",

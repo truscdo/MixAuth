@@ -1,5 +1,6 @@
 package io.github.truscdo.mixauth.command;
 
+import io.github.truscdo.mixauth.UnicodePolicy;
 import io.github.truscdo.mixauth.command.PasswordCommandParser.FailureReason;
 import io.github.truscdo.mixauth.command.PasswordCommandParser.PairResult;
 import io.github.truscdo.mixauth.command.PasswordCommandParser.SingleResult;
@@ -9,7 +10,9 @@ import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 @DisplayName("PasswordCommandParser — 密码命令参数解析")
 class PasswordCommandParserTest {
@@ -158,7 +161,10 @@ class PasswordCommandParserTest {
                     "ab\uD83Dcd", // 孤立高代理项
                     "ab\uDE00cd", // 孤立低代理项
                     "ab\uDE00\uD83Dcd", // 反转代理对
-                    "ab\uDB40\uDC01cd" // U+E0001 LANGUAGE TAG（TAG 白名单区间外）
+                    "ab\uDB40\uDC01cd", // U+E0001 LANGUAGE TAG（TAG 白名单区间外）
+                    "ab\u034Fcd", // CGJ
+                    "ab\uFDD0cd", // Unicode 非字符
+                    "ab\uFFFFcd" // Unicode 非字符
             };
             for (String input : illegalInputs) {
                 SingleResult single = assertDoesNotThrow(() -> PasswordCommandParser.parseSingle(input));
@@ -169,6 +175,52 @@ class PasswordCommandParserTest {
                 PairResult.Failure pairFailure = assertInstanceOf(PairResult.Failure.class, pair);
                 assertEquals(FailureReason.ILLEGAL_CHARACTER, pairFailure.reason());
             }
+        }
+    }
+
+    @Nested
+    @DisplayName("ASCII 过滤模式与三态策略路由")
+    class AsciiOnlyAndPolicy {
+
+        @Test
+        void asciiModeAcceptsPrintableAsciiAndRejectsNonAscii() {
+            SingleResult.Success singleOk = assertInstanceOf(SingleResult.Success.class,
+                    PasswordCommandParser.parseSingle("  P@ssw0rd!~  ", false));
+            assertEquals("P@ssw0rd!~", singleOk.password());
+
+            PairResult.Success pairOk = assertInstanceOf(PairResult.Success.class,
+                    PasswordCommandParser.parsePair("  P@ssw0rd!~   P@ssw0rd!~ ", false));
+            assertEquals("P@ssw0rd!~", pairOk.password());
+            assertEquals("P@ssw0rd!~", pairOk.confirmPassword());
+
+            SingleResult.Failure singleNonAscii = assertInstanceOf(SingleResult.Failure.class,
+                    PasswordCommandParser.parseSingle("中文密码", false));
+            assertEquals(FailureReason.NON_ASCII_NOT_ALLOWED, singleNonAscii.reason());
+
+            PairResult.Failure pairNonAscii = assertInstanceOf(PairResult.Failure.class,
+                    PasswordCommandParser.parsePair("中文密码 中文密码", false));
+            assertEquals(FailureReason.NON_ASCII_NOT_ALLOWED, pairNonAscii.reason());
+
+            PairResult.Failure pairIllegalFirst = assertInstanceOf(PairResult.Failure.class,
+                    PasswordCommandParser.parsePair("密码\u3000密码", false));
+            assertEquals(FailureReason.ILLEGAL_CHARACTER, pairIllegalFirst.reason());
+
+            PairResult.Failure pairWrongSegments = assertInstanceOf(PairResult.Failure.class,
+                    PasswordCommandParser.parsePair("asciiOnly", false));
+            assertEquals(FailureReason.INVALID_SEGMENT_COUNT, pairWrongSegments.reason());
+        }
+
+        @Test
+        void policyHelpersDifferentiateLoginAndNewPasswords() {
+            assertTrue(PasswordCommandParser.allowsUnicodeForLogin(UnicodePolicy.ALLOW));
+            assertTrue(PasswordCommandParser.allowsUnicodeForLogin(UnicodePolicy.LEGACY_ONLY));
+            assertTrue(PasswordCommandParser.allowsUnicodeForLogin(null));
+            assertFalse(PasswordCommandParser.allowsUnicodeForLogin(UnicodePolicy.BLOCK));
+
+            assertTrue(PasswordCommandParser.allowsUnicodeForNewPassword(UnicodePolicy.ALLOW));
+            assertTrue(PasswordCommandParser.allowsUnicodeForNewPassword(null));
+            assertFalse(PasswordCommandParser.allowsUnicodeForNewPassword(UnicodePolicy.LEGACY_ONLY));
+            assertFalse(PasswordCommandParser.allowsUnicodeForNewPassword(UnicodePolicy.BLOCK));
         }
     }
 }

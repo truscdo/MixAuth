@@ -47,6 +47,7 @@
     "auth.error.password_policy.too_many_bytes": "§cPassword exceeds the §f%s§c-byte UTF-8 limit.",
     "auth.error.password_policy.blacklisted": "§cThis password is too common. Please choose a more secure password.",
     "auth.error.password_illegal_characters": "§cPassword contains unsupported whitespace, control/invisible characters, or §.",
+    "auth.error.password_ascii_only": "§cPasswords on this server may only contain printable ASCII characters.",
     "auth.error.usage.login": "§cUsage: §e/login <password> §c(passwords cannot contain spaces).",
     "auth.error.usage.register": "§cUsage: §e/register <password> <confirmPassword> §c(passwords cannot contain spaces).",
     "auth.error.usage.changepassword": "§cUsage: §e/auth changepassword <newPassword> <confirmNewPassword> §c(passwords cannot contain spaces).",

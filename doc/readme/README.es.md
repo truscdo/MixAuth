@@ -93,6 +93,8 @@ bcrypt_cost = 12
 min_password_length = 1
 max_password_length = 72
 password_blacklist_path = "mixauth/password_blacklist.txt"
+unicode_username_policy = "BLOCK"
+unicode_password_policy = "ALLOW"
 
 [online_validation]
 connect_timeout_seconds = 10
@@ -118,6 +120,8 @@ auto_detect_player_language = true
 | `offline_login.min_password_length` | Longitud mínima de contraseña en caracteres Unicode (por defecto 1, rango 1–72). BCrypt rechaza contraseñas de más de 72 bytes UTF-8. |
 | `offline_login.max_password_length` | Longitud máxima de contraseña en caracteres Unicode (por defecto 72, rango 1–72). BCrypt rechaza contraseñas de más de 72 bytes UTF-8. |
 | `offline_login.password_blacklist_path` | Ruta al archivo externo de lista negra de contraseñas. Usa una contraseña por línea; las líneas que comienzan con `#` son comentarios. Si falta en el primer inicio, el mod lo crea automáticamente desde los recursos incluidos. Las rutas relativas se resuelven respecto al directorio raíz del servidor. Por defecto crea `mixauth/password_blacklist.txt`. |
+| `offline_login.unicode_username_policy` | Política para nombres de usuario offline no ASCII (`ALLOW`, `LEGACY_ONLY` o `BLOCK`, por defecto `BLOCK`). `BLOCK` restringe el acceso a ASCII imprimible vanilla (`StringUtil.isValidPlayerName`); `LEGACY_ONLY` solo permite cuentas ya registradas en `offline_users` que pasen el filtro de seguridad Unicode; `ALLOW` acepta nombres Unicode seguros de 1–16 unidades UTF-16. Nota: no se aplica normalización NFC (NFD frente a NFC entre dispositivos puede generar UUID offline distintos), los comandos vanilla como `/tp` o `/ban` requieren `@a[name="..."]` o UUID, y el filtrado de caracteres no evita por completo la suplantación por homóglifos. |
+| `offline_login.unicode_password_policy` | Política para contraseñas offline no ASCII (`ALLOW`, `LEGACY_ONLY` o `BLOCK`, por defecto `ALLOW`). `ALLOW` permite contraseñas Unicode en todos los comandos; `LEGACY_ONLY` exige ASCII imprimible (`0x21`–`0x7E`) en `/register`, `/auth changepassword` y `/auth setpassword`, manteniendo compatibilidad con contraseñas Unicode existentes en `/login`; `BLOCK` también exige ASCII imprimible en `/login`. |
 | `online_validation.connect_timeout_seconds` | Tiempo de espera al conectar con los servicios de Mojang. |
 | `online_validation.request_timeout_seconds` | Tiempo de espera para solicitudes a los servicios de Mojang. |
 | `online_validation.pending_handshake_ttl_seconds` | Tiempo que se conserva un handshake en modo en línea pendiente durante el inicio de sesión. |

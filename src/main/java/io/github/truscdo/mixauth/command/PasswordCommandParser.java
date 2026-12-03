@@ -1,5 +1,7 @@
 package io.github.truscdo.mixauth.command;
 
+import io.github.truscdo.mixauth.UnicodePolicy;
+
 import java.text.Normalizer;
 import java.util.ArrayList;
 import java.util.List;
@@ -14,15 +16,11 @@ import java.util.List;
  */
 public final class PasswordCommandParser {
     private static final char ASCII_SPACE = ' ';
-    private static final char SECTION_SIGN = '\u00A7';
-    private static final int ZWJ_CODE_POINT = 0x200D;
-    /** Emoji tag 序列（如苏格兰/英格兰旗帜）使用的 TAG 字符范围 U+E0020–U+E007F。 */
-    private static final int TAG_FIRST = 0xE0020;
-    private static final int TAG_LAST = 0xE007F;
 
     public enum FailureReason {
         EMPTY,
         ILLEGAL_CHARACTER,
+        NON_ASCII_NOT_ALLOWED,
         INVALID_SEGMENT_COUNT
     }
 
@@ -46,15 +44,23 @@ public final class PasswordCommandParser {
     }
 
     /**
-     * 解析单密码参数（如 {@code /login <password>}）。
+     * 解析单密码参数（如 {@code /login <password>}，默认允许 Unicode 密码）。
      */
     public static SingleResult parseSingle(String rawInput) {
+        return parseSingle(rawInput, true);
+    }
+
+    /**
+     * 解析单密码参数，并按 {@code allowUnicode} 选择 Unicode 或仅可见 ASCII 字符过滤器。
+     */
+    public static SingleResult parseSingle(String rawInput, boolean allowUnicode) {
         String trimmed = normalize(trimAsciiSpaces(rawInput));
         if (trimmed.isEmpty()) {
             return new SingleResult.Failure(FailureReason.EMPTY);
         }
-        if (containsIllegalCharacter(trimmed)) {
-            return new SingleResult.Failure(FailureReason.ILLEGAL_CHARACTER);
+        FailureReason charFailure = checkCharacters(trimmed, allowUnicode);
+        if (charFailure != null) {
+            return new SingleResult.Failure(charFailure);
         }
         List<String> segments = splitByAsciiSpaces(trimmed);
         if (segments.size() != 1) {
@@ -64,15 +70,23 @@ public final class PasswordCommandParser {
     }
 
     /**
-     * 解析双密码参数（如 {@code /register}、{@code /auth changepassword}、{@code /auth setpassword}）。
+     * 解析双密码参数（如 {@code /register}、{@code /auth changepassword}、{@code /auth setpassword}，默认允许 Unicode 密码）。
      */
     public static PairResult parsePair(String rawInput) {
+        return parsePair(rawInput, true);
+    }
+
+    /**
+     * 解析双密码参数，并按 {@code allowUnicode} 选择 Unicode 或仅可见 ASCII 字符过滤器。
+     */
+    public static PairResult parsePair(String rawInput, boolean allowUnicode) {
         String trimmed = normalize(trimAsciiSpaces(rawInput));
         if (trimmed.isEmpty()) {
             return new PairResult.Failure(FailureReason.EMPTY);
         }
-        if (containsIllegalCharacter(trimmed)) {
-            return new PairResult.Failure(FailureReason.ILLEGAL_CHARACTER);
+        FailureReason charFailure = checkCharacters(trimmed, allowUnicode);
+        if (charFailure != null) {
+            return new PairResult.Failure(charFailure);
         }
         List<String> segments = splitByAsciiSpaces(trimmed);
         if (segments.size() != 2) {
@@ -82,42 +96,32 @@ public final class PasswordCommandParser {
     }
 
     /**
+     * 判断策略在 {@code /login} 场景是否允许 Unicode 密码（{@code ALLOW} 与 {@code LEGACY_ONLY} 允许，{@code BLOCK} 禁止）。
+     */
+    public static boolean allowsUnicodeForLogin(UnicodePolicy policy) {
+        return policy != UnicodePolicy.BLOCK;
+    }
+
+    /**
+     * 判断策略在创建或修改密码场景是否允许 Unicode 密码（仅 {@code ALLOW} 允许）。
+     */
+    public static boolean allowsUnicodeForNewPassword(UnicodePolicy policy) {
+        return policy == null || policy == UnicodePolicy.ALLOW;
+    }
+
+    /**
      * 逐码点检查输入中是否包含禁止用于密码的字符（忽略作为参数分隔符的 ASCII 半角空格 U+0020）。
      */
     public static boolean containsIllegalCharacter(String input) {
-        if (input == null || input.isEmpty()) {
-            return false;
-        }
-        int length = input.length();
-        for (int index = 0; index < length;) {
-            int codePoint = input.codePointAt(index);
-            index += Character.charCount(codePoint);
-            if (codePoint == ASCII_SPACE) {
-                continue;
-            }
-            if (isIllegalPasswordCodePoint(codePoint)) {
-                return true;
-            }
-        }
-        return false;
+        return PasswordCharacterFilter.check(input, true) == PasswordCharacterFilter.CheckResult.ILLEGAL_CHARACTER;
     }
 
-    private static boolean isIllegalPasswordCodePoint(int codePoint) {
-        if (Character.isWhitespace(codePoint)
-                || Character.isSpaceChar(codePoint)
-                || Character.isISOControl(codePoint)) {
-            return true;
-        }
-        int type = Character.getType(codePoint);
-        if (type == Character.SURROGATE) {
-            return true;
-        }
-        if (codePoint == SECTION_SIGN) {
-            return true;
-        }
-        return type == Character.FORMAT
-                && codePoint != ZWJ_CODE_POINT
-                && (codePoint < TAG_FIRST || codePoint > TAG_LAST);
+    private static FailureReason checkCharacters(String input, boolean allowUnicode) {
+        return switch (PasswordCharacterFilter.check(input, allowUnicode)) {
+            case VALID -> null;
+            case ILLEGAL_CHARACTER -> FailureReason.ILLEGAL_CHARACTER;
+            case NON_ASCII_NOT_ALLOWED -> FailureReason.NON_ASCII_NOT_ALLOWED;
+        };
     }
 
     /**

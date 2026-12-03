@@ -47,6 +47,7 @@
     "auth.error.password_policy.too_many_bytes": "\u00a7cLa contrase\u00f1a supera el l\u00edmite de \u00a7f%s \u00a7cbytes en UTF-8.",
     "auth.error.password_policy.blacklisted": "\u00a7cEsta contrase\u00f1a es demasiado com\u00fan. Elige una contrase\u00f1a m\u00e1s segura.",
     "auth.error.password_illegal_characters": "\u00a7cLa contrase\u00f1a contiene espacios no admitidos, caracteres de control o invisibles, o \u00a7.",
+    "auth.error.password_ascii_only": "\u00a7cLas contrase\u00f1as en este servidor solo pueden contener caracteres ASCII imprimibles.",
     "auth.error.usage.login": "\u00a7cUso: \u00a7e/login <contrase\u00f1a> \u00a7c(la contrase\u00f1a no puede contener espacios).",
     "auth.error.usage.register": "\u00a7cUso: \u00a7e/register <contrase\u00f1a> <confirmarContrase\u00f1a> \u00a7c(la contrase\u00f1a no puede contener espacios).",
     "auth.error.usage.changepassword": "\u00a7cUso: \u00a7e/auth changepassword <nuevaContrase\u00f1a> <confirmarNuevaContrase\u00f1a> \u00a7c(la contrase\u00f1a no puede contener espacios).",
