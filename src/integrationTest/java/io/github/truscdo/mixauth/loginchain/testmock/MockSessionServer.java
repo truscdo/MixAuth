@@ -51,8 +51,8 @@ import java.util.concurrent.Executors;
  */
 public final class MockSessionServer {
     private int port = 8080;
-    private String profileMode = "online";
-    private String hasJoinedMode = "online";
+    private volatile String profileMode = "online";
+    private volatile String hasJoinedMode = "online";
     private final MockYggdrasilApi yggdrasilApi = new MockYggdrasilApi();
 
     public static void main(String[] args) throws IOException {
@@ -93,11 +93,12 @@ public final class MockSessionServer {
             send(exchange, 405, "{\"error\":\"method not allowed\"}");
             return;
         }
+        String currentProfileMode = this.profileMode;
         String path = exchange.getRequestURI().getPath();
         String name = URLDecoder.decode(path.substring(path.lastIndexOf('/') + 1), StandardCharsets.UTF_8);
-        System.out.println("[mock] profile lookup name=" + name + " mode=" + profileMode);
+        System.out.println("[mock] profile lookup name=" + name + " mode=" + currentProfileMode);
 
-        switch (profileMode) {
+        switch (currentProfileMode) {
             case "404" -> send(exchange, 404, "{\"path\":\"/minecraft/profile/lookup/name/" + name + "\"}");
             case "slow404" -> {
                 sleepQuietly(400L);
@@ -118,13 +119,14 @@ public final class MockSessionServer {
             send(exchange, 405, "{\"error\":\"method not allowed\"}");
             return;
         }
+        String currentHasJoinedMode = this.hasJoinedMode;
         Map<String, String> query = parseQuery(exchange.getRequestURI().getRawQuery());
         String username = query.getOrDefault("username", "");
         String serverId = query.getOrDefault("serverId", "");
         System.out
-                .println("[mock] hasJoined username=" + username + " serverId=" + serverId + " mode=" + hasJoinedMode);
+                .println("[mock] hasJoined username=" + username + " serverId=" + serverId + " mode=" + currentHasJoinedMode);
 
-        switch (hasJoinedMode) {
+        switch (currentHasJoinedMode) {
             case "404" -> send(exchange, 404, "{\"error\":\"NotFound\"}");
             case "slow" -> {
                 sleepQuietly(400L);

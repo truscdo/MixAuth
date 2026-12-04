@@ -100,6 +100,8 @@ unicode_password_policy = "ALLOW"
 connect_timeout_seconds = 10
 request_timeout_seconds = 10
 pending_handshake_ttl_seconds = 120
+fallback_on_rate_limit = true
+rate_limit_cooldown_seconds = 30
 
 [localization]
 default_language = "en_us"
@@ -125,6 +127,8 @@ auto_detect_player_language = true
 | `online_validation.connect_timeout_seconds` | 连接 Mojang 服务时的超时时间。 |
 | `online_validation.request_timeout_seconds` | 请求 Mojang 服务时的超时时间。 |
 | `online_validation.pending_handshake_ttl_seconds` | 登录阶段待完成正版握手的保留时间。 |
+| `online_validation.fallback_on_rate_limit` | 当 Mojang 服务遇 HTTP 429 限流时，是否启用回退（默认 `true`）。开启后，本地已确认的离线 UUID 照常进入离线验证，未知 UUID 会直接转入正版握手；关闭（`false`）时遇 429 直接断开。 |
+| `online_validation.rate_limit_cooldown_seconds` | 开启 `fallback_on_rate_limit` 且响应未带 `Retry-After` 时，预检查遇 HTTP 429 后的基础冷却秒数（默认 `30`，范围 `0`–`600`）。连续 429 按指数退避至上限 `max(base, 300)` 秒；设为 `0` 关闭冷却缓存。 |
 | `localization.default_language` | 默认提示语言，支持 `zh_cn`、`en_us`、`es_es`、`pt_br`、`ru_ru`。 |
 | `localization.auto_detect_player_language` | 登录后是否在客户端语言匹配受支持语言时使用对应语言显示提示。 |
 
@@ -133,6 +137,7 @@ auto_detect_player_language = true
 - 握手阶段无法稳定获得玩家语言，因此这一阶段始终使用 `localization.default_language`。
 - 离线玩家的 UUID 强制由服务器基于用户名生成（`OfflinePlayer:<用户名>` 的哈希），保证同一用户每次登录 UUID 一致。
 - 修改离线密码或由管理员重置离线密码后，旧的可信登录记录会被清除。
+- 当 Mojang 服务接口（Mojang 侧限流约每 IP 每 2 分钟 200 次）触发 HTTP 429 限流且开启 `fallback_on_rate_limit`（默认开启）时，已记录的老玩家与正版玩家均可正常登录；仅部分使用非标准未知 UUID（如随机 UUID）的离线新玩家会被转入正版握手并在验真阶段拒登，且不会写入已知玩家名单，待限流结束后即可正常进入离线模式。
 
 ## 命令
 

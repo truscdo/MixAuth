@@ -16,6 +16,12 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 @Tag("online")
 public class OnlinePrefetchIT extends LoginChainITBase {
 
+    @Override
+    protected boolean fallbackOnRateLimit() {
+        // 显式关闭 429 限流回退，用于验证严格断开不回退的行为。
+        return false;
+    }
+
     @Test
     @DisplayName("路由回归：同名玩家更换 client UUID 后仍执行登录前预检")
     public void canonicalUuidIsNotUsedAsClientUuidFallback() throws Exception {

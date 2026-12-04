@@ -100,6 +100,8 @@ unicode_password_policy = "ALLOW"
 connect_timeout_seconds = 10
 request_timeout_seconds = 10
 pending_handshake_ttl_seconds = 120
+fallback_on_rate_limit = true
+rate_limit_cooldown_seconds = 30
 
 [localization]
 default_language = "en_us"
@@ -125,6 +127,8 @@ auto_detect_player_language = true
 | `online_validation.connect_timeout_seconds` | Tiempo de espera al conectar con los servicios de Mojang. |
 | `online_validation.request_timeout_seconds` | Tiempo de espera para solicitudes a los servicios de Mojang. |
 | `online_validation.pending_handshake_ttl_seconds` | Tiempo que se conserva un handshake en modo en línea pendiente durante el inicio de sesión. |
+| `online_validation.fallback_on_rate_limit` | Indica si se debe activar el fallback cuando los servicios de Mojang devuelven HTTP 429 por límite de tasa (por defecto `true`). Si está activado, los UUID offline confirmados localmente pasan a la autenticación offline con normalidad y los UUID desconocidos pasan directamente al handshake en modo en línea; si está desactivado (`false`), se desconecta al jugador inmediatamente ante un 429. |
+| `online_validation.rate_limit_cooldown_seconds` | Tiempo base de enfriamiento en segundos tras un HTTP 429 en la consulta previa de perfil cuando `fallback_on_rate_limit` está activado y falta `Retry-After` (por defecto `30`, rango `0`–`600`). Los 429 consecutivos aplican retroceso exponencial hasta `max(base, 300)`s; `0` desactiva la caché de enfriamiento. |
 | `localization.default_language` | Idioma predeterminado de los avisos. Valores admitidos: `zh_cn`, `en_us`, `es_es`, `pt_br`, `ru_ru`. |
 | `localization.auto_detect_player_language` | Indica si se deben mostrar los avisos en el idioma del cliente del jugador tras iniciar sesión, cuando ese idioma esté admitido. |
 
@@ -133,6 +137,7 @@ Notas adicionales:
 - El idioma del jugador no puede determinarse de forma fiable durante el handshake, por lo que esta fase utiliza siempre `localization.default_language`.
 - El servidor genera siempre los UUID de los jugadores offline a partir del nombre de usuario calculando el hash de `OfflinePlayer:<nombreDeUsuario>`, asegurando que el mismo nombre de usuario reciba el mismo UUID en cada inicio de sesión.
 - Cambiar una contraseña offline o hacer que un administrador la restablezca borra los registros de inicio de sesión confiables existentes.
+- Cuando la API de servicios de Mojang (limitada por Mojang a unas 200 solicitudes por IP cada 2 minutos) activa la limitación de tasa HTTP 429 y `fallback_on_rate_limit` está activado (activado por defecto), tanto los jugadores habituales ya guardados como los jugadores premium pueden iniciar sesión con normalidad; únicamente algunos jugadores offline nuevos que utilicen UUID desconocidos no estándar (como UUID aleatorios) pasarán al handshake en modo en línea y serán rechazados en la fase de verificación, sin añadirse a la lista de jugadores conocidos, y podrán entrar en modo offline con normalidad una vez finalice la limitación de tasa.
 
 ## Comandos
 

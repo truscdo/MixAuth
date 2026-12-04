@@ -21,6 +21,7 @@ import java.time.Duration;
 import java.util.UUID;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Executor;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ThreadPoolExecutor;
@@ -89,6 +90,9 @@ public final class MojangClient {
      */
     private static final ExecutorService HTTP_EXECUTOR = createHttpExecutor();
 
+    private static final ProfileLookupRateLimiter DEFAULT_PROFILE_LOOKUP_RATE_LIMITER =
+            new ProfileLookupRateLimiter();
+
     private static ExecutorService createHttpExecutor() {
         ThreadPoolExecutor executor = new ThreadPoolExecutor(
                 1,
@@ -127,12 +131,67 @@ public final class MojangClient {
      * @return 预检查结果；队列饱和时为异常完成
      */
     public static CompletableFuture<PreLoginCheckResult> asyncPreLoginCheck(String username, UUID requestedProfileId) {
+        return asyncPreLoginCheck(
+                DefaultHttpClientHolder.INSTANCE,
+                PROFILE_LOOKUP_BY_NAME_URL,
+                AuthServerConfig.mojangRequestTimeout(),
+                username,
+                requestedProfileId,
+                AuthServerConfig.fallbackOnRateLimit(),
+                AuthServerConfig.rateLimitCooldownSeconds(),
+                DEFAULT_PROFILE_LOOKUP_RATE_LIMITER,
+                HTTP_EXECUTOR);
+    }
+
+    static CompletableFuture<PreLoginCheckResult> asyncPreLoginCheck(
+            HttpClient httpClient,
+            String profileLookupBaseUrl,
+            Duration requestTimeout,
+            String username,
+            UUID requestedProfileId,
+            boolean fallbackOnRateLimit,
+            int rateLimitCooldownSeconds,
+            ProfileLookupRateLimiter rateLimiter,
+            Executor executor) {
+        PreLoginCheckResult invalidInput = validatePreLoginInputs(profileLookupBaseUrl, username, requestedProfileId);
+        if (invalidInput != null) {
+            return CompletableFuture.completedFuture(invalidInput);
+        }
+
+        ProfileLookupRateLimiter.AcquireResult permit = acquireRateLimitPermit(
+                rateLimiter, fallbackOnRateLimit, rateLimitCooldownSeconds);
+        if (permit.isShortCircuit()) {
+            LOGGER.debug(
+                    "Mojang profile lookup short-circuited during rate-limit cooldown for {}; using offline-UUID classification fallback",
+                    username);
+            return CompletableFuture.completedFuture(
+                    new PreLoginCheckResult.RateLimitedFallback(username, requestedProfileId));
+        }
+
         try {
             return CompletableFuture.supplyAsync(
-                    () -> syncPreLoginCheck(username, requestedProfileId), HTTP_EXECUTOR);
+                    () -> executePreLoginHttpCheck(
+                            httpClient,
+                            profileLookupBaseUrl,
+                            requestTimeout,
+                            username,
+                            requestedProfileId,
+                            fallbackOnRateLimit,
+                            rateLimitCooldownSeconds,
+                            rateLimiter,
+                            permit),
+                    executor);
         } catch (RejectedExecutionException rejectedExecutionException) {
+            if (rateLimiter != null) {
+                rateLimiter.releaseProbeOnDispatchFailure(permit);
+            }
             LOGGER.warn("Mojang HTTP executor saturated; rejecting pre-login check for {}", username);
             return CompletableFuture.failedFuture(rejectedExecutionException);
+        } catch (RuntimeException | Error dispatchFailure) {
+            if (rateLimiter != null) {
+                rateLimiter.releaseProbeOnDispatchFailure(permit);
+            }
+            throw dispatchFailure;
         }
     }
 
@@ -142,13 +201,66 @@ public final class MojangClient {
                 PROFILE_LOOKUP_BY_NAME_URL,
                 AuthServerConfig.mojangRequestTimeout(),
                 username,
-                requestedProfileId);
+                requestedProfileId,
+                AuthServerConfig.fallbackOnRateLimit(),
+                AuthServerConfig.rateLimitCooldownSeconds(),
+                DEFAULT_PROFILE_LOOKUP_RATE_LIMITER);
     }
 
     static PreLoginCheckResult syncPreLoginCheck(
             HttpClient httpClient,
             String profileLookupBaseUrl,
             Duration requestTimeout,
+            String username,
+            UUID requestedProfileId) {
+        return syncPreLoginCheck(
+                httpClient,
+                profileLookupBaseUrl,
+                requestTimeout,
+                username,
+                requestedProfileId,
+                false,
+                0,
+                null);
+    }
+
+    static PreLoginCheckResult syncPreLoginCheck(
+            HttpClient httpClient,
+            String profileLookupBaseUrl,
+            Duration requestTimeout,
+            String username,
+            UUID requestedProfileId,
+            boolean fallbackOnRateLimit,
+            int rateLimitCooldownSeconds,
+            ProfileLookupRateLimiter rateLimiter) {
+        PreLoginCheckResult invalidInput = validatePreLoginInputs(profileLookupBaseUrl, username, requestedProfileId);
+        if (invalidInput != null) {
+            return invalidInput;
+        }
+
+        ProfileLookupRateLimiter.AcquireResult permit = acquireRateLimitPermit(
+                rateLimiter, fallbackOnRateLimit, rateLimitCooldownSeconds);
+        if (permit.isShortCircuit()) {
+            LOGGER.debug(
+                    "Mojang profile lookup short-circuited during rate-limit cooldown for {}; using offline-UUID classification fallback",
+                    username);
+            return new PreLoginCheckResult.RateLimitedFallback(username, requestedProfileId);
+        }
+
+        return executePreLoginHttpCheck(
+                httpClient,
+                profileLookupBaseUrl,
+                requestTimeout,
+                username,
+                requestedProfileId,
+                fallbackOnRateLimit,
+                rateLimitCooldownSeconds,
+                rateLimiter,
+                permit);
+    }
+
+    private static PreLoginCheckResult validatePreLoginInputs(
+            String profileLookupBaseUrl,
             String username,
             UUID requestedProfileId) {
         if (username == null || username.isBlank()) {
@@ -173,7 +285,31 @@ public final class MojangClient {
                     requestedProfileId,
                     AuthLocalizedText.of("auth.validation.reason.mojang_api_unavailable"));
         }
+        return null;
+    }
 
+    private static ProfileLookupRateLimiter.AcquireResult acquireRateLimitPermit(
+            ProfileLookupRateLimiter rateLimiter,
+            boolean fallbackOnRateLimit,
+            int rateLimitCooldownSeconds) {
+        if (rateLimiter == null) {
+            return new ProfileLookupRateLimiter.AcquireResult(
+                    ProfileLookupRateLimiter.Decision.PROCEED_NORMAL, 0L);
+        }
+        return rateLimiter.tryAcquire(fallbackOnRateLimit, rateLimitCooldownSeconds);
+    }
+
+    private static PreLoginCheckResult executePreLoginHttpCheck(
+            HttpClient httpClient,
+            String profileLookupBaseUrl,
+            Duration requestTimeout,
+            String username,
+            UUID requestedProfileId,
+            boolean fallbackOnRateLimit,
+            int rateLimitCooldownSeconds,
+            ProfileLookupRateLimiter rateLimiter,
+            ProfileLookupRateLimiter.AcquireResult permit) {
+        boolean outcomeRecorded = false;
         try {
             String encodedUsername = encode(username);
             URI requestUri = URI.create(profileLookupBaseUrl.trim() + encodedUsername);
@@ -190,7 +326,18 @@ public final class MojangClient {
 
             if (statusCode == 404) {
                 if (isValidProfileNotFoundResponse(response, requestUri, username, encodedUsername)) {
+                    boolean recoveredFromCooldown = rateLimiter != null && rateLimiter.recordValidSuccess(permit);
+                    outcomeRecorded = true;
+                    if (recoveredFromCooldown) {
+                        LOGGER.info(
+                                "Mojang profile lookup rate-limit probe succeeded for {} (HTTP 404); normal pre-login checks resumed",
+                                username);
+                    }
                     return new PreLoginCheckResult.Offline(username);
+                }
+                if (rateLimiter != null) {
+                    rateLimiter.recordOtherFailure(permit);
+                    outcomeRecorded = true;
                 }
                 LOGGER.warn(
                         "Mojang profile lookup returned unexpected 404 response for {} (contentType={}); refusing offline classification",
@@ -201,18 +348,52 @@ public final class MojangClient {
                         AuthLocalizedText.of("auth.validation.reason.mojang_api_unavailable"));
             }
             if (statusCode == 429) {
-                LOGGER.warn("Mojang profile lookup rate limited for {} (HTTP 429)", username);
-                return new PreLoginCheckResult.Disconnect(
-                        username, requestedProfileId,
-                        AuthLocalizedText.of("auth.validation.reason.mojang_api_unavailable"));
+                if (!fallbackOnRateLimit) {
+                    if (rateLimiter != null) {
+                        rateLimiter.recordOtherFailure(permit);
+                        outcomeRecorded = true;
+                    }
+                    LOGGER.warn("Mojang profile lookup rate limited for {} (HTTP 429)", username);
+                    return new PreLoginCheckResult.Disconnect(
+                            username, requestedProfileId,
+                            AuthLocalizedText.of("auth.validation.reason.mojang_api_unavailable"));
+                }
+                String retryAfterHeader = response.headers().firstValue("Retry-After").orElse(null);
+                ProfileLookupRateLimiter.RateLimitRecordResult rateLimitRecord = rateLimiter != null
+                        ? rateLimiter.recordRateLimited(permit, rateLimitCooldownSeconds, retryAfterHeader)
+                        : new ProfileLookupRateLimiter.RateLimitRecordResult(true, 0L, 1, false);
+                outcomeRecorded = true;
+                if (rateLimitRecord.shouldLogWarn()) {
+                    if (rateLimitRecord.cooldownSeconds() > 0L) {
+                        LOGGER.warn(
+                                "Mojang profile lookup rate limited for {} (HTTP 429); cooling down for {}s (streak={}, source={})",
+                                username,
+                                rateLimitRecord.cooldownSeconds(),
+                                rateLimitRecord.consecutive429Count(),
+                                rateLimitRecord.usedRetryAfter() ? "Retry-After" : "backoff");
+                    } else {
+                        LOGGER.warn(
+                                "Mojang profile lookup rate limited for {} (HTTP 429); fallback enabled without cooldown caching",
+                                username);
+                    }
+                }
+                return new PreLoginCheckResult.RateLimitedFallback(username, requestedProfileId);
             }
             if (statusCode >= 500) {
+                if (rateLimiter != null) {
+                    rateLimiter.recordOtherFailure(permit);
+                    outcomeRecorded = true;
+                }
                 LOGGER.warn("Mojang profile lookup returned server error {} for {}", statusCode, username);
                 return new PreLoginCheckResult.Disconnect(
                         username, requestedProfileId,
                         AuthLocalizedText.of("auth.validation.reason.mojang_api_unavailable"));
             }
             if (statusCode != 200) {
+                if (rateLimiter != null) {
+                    rateLimiter.recordOtherFailure(permit);
+                    outcomeRecorded = true;
+                }
                 LOGGER.warn("Mojang profile lookup returned unexpected status {} for {}", statusCode, username);
                 return new PreLoginCheckResult.Disconnect(
                         username, requestedProfileId,
@@ -221,12 +402,25 @@ public final class MojangClient {
 
             GameProfile profile = MojangProfileParser.parseGameProfile(body, username);
             if (profile == null || ProfileCompat.uuid(profile) == null) {
+                if (rateLimiter != null) {
+                    rateLimiter.recordOtherFailure(permit);
+                    outcomeRecorded = true;
+                }
                 LOGGER.warn("Mojang profile lookup returned malformed profile data for {} (HTTP 200, parse failed)",
                         username);
                 return new PreLoginCheckResult.Disconnect(
                         username, requestedProfileId,
                         AuthLocalizedText.of("auth.validation.reason.mojang_data_error"));
             }
+
+            boolean recoveredFromCooldown = rateLimiter != null && rateLimiter.recordValidSuccess(permit);
+            outcomeRecorded = true;
+            if (recoveredFromCooldown) {
+                LOGGER.info(
+                        "Mojang profile lookup rate-limit probe succeeded for {} (HTTP 200); normal pre-login checks resumed",
+                        username);
+            }
+
             if (!requestedProfileId.equals(ProfileCompat.uuid(profile))) {
                 return new PreLoginCheckResult.Offline(username);
             }
@@ -237,17 +431,33 @@ public final class MojangClient {
             return new PreLoginCheckResult.Online();
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
+            if (rateLimiter != null) {
+                rateLimiter.recordOtherFailure(permit);
+                outcomeRecorded = true;
+            }
             LOGGER.error("Interrupted while looking up Mojang profile for {}", username, e);
             return new PreLoginCheckResult.Disconnect(username, requestedProfileId,
                     AuthLocalizedText.of("auth.validation.reason.mojang_api_unavailable"));
         } catch (IOException e) {
+            if (rateLimiter != null) {
+                rateLimiter.recordOtherFailure(permit);
+                outcomeRecorded = true;
+            }
             LOGGER.error("I/O failure while looking up Mojang profile for {}", username, e);
             return new PreLoginCheckResult.Disconnect(username, requestedProfileId,
                     AuthLocalizedText.of("auth.validation.reason.mojang_api_unavailable"));
         } catch (RuntimeException e) {
+            if (rateLimiter != null) {
+                rateLimiter.recordOtherFailure(permit);
+                outcomeRecorded = true;
+            }
             LOGGER.error("Unexpected error while looking up Mojang profile for {}", username, e);
             return new PreLoginCheckResult.Disconnect(username, requestedProfileId,
                     AuthLocalizedText.of("auth.validation.reason.mojang_api_unavailable"));
+        } finally {
+            if (!outcomeRecorded && rateLimiter != null) {
+                rateLimiter.recordOtherFailure(permit);
+            }
         }
     }
 
@@ -440,6 +650,9 @@ public final class MojangClient {
 
     public sealed interface PreLoginCheckResult {
         record Online() implements PreLoginCheckResult {
+        }
+
+        record RateLimitedFallback(String username, UUID requestedProfileId) implements PreLoginCheckResult {
         }
 
         record Offline(String username) implements PreLoginCheckResult {

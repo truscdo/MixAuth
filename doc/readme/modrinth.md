@@ -106,6 +106,8 @@ unicode_password_policy = "ALLOW"
 connect_timeout_seconds = 10
 request_timeout_seconds = 10
 pending_handshake_ttl_seconds = 120
+fallback_on_rate_limit = true
+rate_limit_cooldown_seconds = 30
 
 [localization]
 default_language = "en_us"
@@ -131,6 +133,8 @@ auto_detect_player_language = true
 | `online_validation.connect_timeout_seconds` | Timeout for connecting to Mojang services. |
 | `online_validation.request_timeout_seconds` | Timeout for requests to Mojang services. |
 | `online_validation.pending_handshake_ttl_seconds` | How long a pending online-mode handshake is kept during login. |
+| `online_validation.fallback_on_rate_limit` | Whether to enable fallback when Mojang services return HTTP 429 rate limiting (default `true`). When enabled, locally confirmed offline UUIDs proceed to offline authentication as usual, while unknown UUIDs enter the online-mode handshake directly; when disabled (`false`), the player is disconnected immediately on 429. |
+| `online_validation.rate_limit_cooldown_seconds` | Base cooldown in seconds after pre-login profile lookup HTTP 429 when `fallback_on_rate_limit` is enabled and `Retry-After` is absent (default `30`, range `0`–`600`). Consecutive 429s back off exponentially up to `max(base, 300)`s; `0` disables cooldown caching. |
 | `localization.default_language` | Default prompt language. Supported values: `zh_cn`, `en_us`, `es_es`, `pt_br`, `ru_ru`. |
 | `localization.auto_detect_player_language` | Whether to display prompts in the player's client language after login, if that language is supported. |
 
@@ -139,6 +143,7 @@ Additional notes:
 - The player's language cannot be determined reliably during the handshake, so this phase always uses `localization.default_language`.
 - The server always generates offline player UUIDs from the username by hashing `OfflinePlayer:<username>`, ensuring that the same username receives the same UUID on every login.
 - Changing an offline password or having an administrator reset it clears existing trusted login records.
+- When the Mojang service API (rate-limited on Mojang's side at roughly 200 requests per 2 minutes per IP) triggers HTTP 429 rate limiting while `fallback_on_rate_limit` is enabled (enabled by default), recorded returning players and premium players can log in normally; only some new offline players using non-standard unknown UUIDs (such as random UUIDs) will be routed into the online-mode handshake and rejected during verification, and will not be added to the known player list. Once the rate limit ends, they can enter offline mode normally.
 
 ---
 

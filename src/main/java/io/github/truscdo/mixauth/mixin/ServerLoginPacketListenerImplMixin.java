@@ -173,6 +173,12 @@ abstract class ServerLoginPacketListenerImplMixin {
 
                     switch (result) {
                         case PreLoginCheckResult.Online r -> auth$beginOnlineHandshake(identity, packet);
+                        case PreLoginCheckResult.RateLimitedFallback r -> {
+                            AUTH_LOGGER.info(
+                                    "Mojang profile lookup rate limited; routing {} to online handshake via offline-UUID classification fallback",
+                                    identity.username());
+                            auth$beginOnlineHandshake(identity, packet);
+                        }
                         case PreLoginCheckResult.Offline r -> {
                             AUTH_LOGGER.info("auth precheck routing {} to offline login", identity.username());
                             auth$enterOfflineGate(identity);

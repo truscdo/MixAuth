@@ -10,6 +10,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 public final class LoginChainRunDir {
 
@@ -39,6 +41,11 @@ public final class LoginChainRunDir {
     }
 
     public static void prepare(boolean trusted) throws IOException {
+        prepare(trusted, true, 30);
+    }
+
+    public static void prepare(boolean trusted, boolean fallbackOnRateLimit, int rateLimitCooldownSeconds)
+            throws IOException {
         Path rd = runDir();
         Processes.log("=== prepare run dir: " + rd + " ===");
         Files.createDirectories(rd.resolve("config"));
@@ -73,15 +80,40 @@ public final class LoginChainRunDir {
         Files.writeString(rd.resolve("server.properties"), props, StandardCharsets.ISO_8859_1,
                 StandardOpenOption.APPEND);
 
-        // 按需改写 mixauth-server.toml 中的信任窗口（保留原有缩进，避免引入 TOML 依赖）。
+        // 按需改写 mixauth-server.toml 中的信任窗口与 429 限流回退配置（保留原有缩进，避免引入 TOML 依赖）。
         int tw = trusted ? TRUSTED_HOURS : 0;
         Path toml = rd.resolve("config/mixauth-server.toml");
         String content = Files.readString(toml, StandardCharsets.UTF_8);
-        String pat = "(?m)^([ \\t]*)trusted_login_window_hours\\s*=\\s*\\d+";
-        content = content.replaceFirst(pat, "$1trusted_login_window_hours = " + tw);
+        content = replaceRequiredTomlSetting(
+                content,
+                "(?m)^([ \\t]*)trusted_login_window_hours\\s*=\\s*\\d+",
+                "$1trusted_login_window_hours = " + tw,
+                "trusted_login_window_hours");
+        content = replaceRequiredTomlSetting(
+                content,
+                "(?m)^([ \\t]*)fallback_on_rate_limit\\s*=\\s*(?:true|false)",
+                "$1fallback_on_rate_limit = " + fallbackOnRateLimit,
+                "fallback_on_rate_limit");
+        content = replaceRequiredTomlSetting(
+                content,
+                "(?m)^([ \\t]*)rate_limit_cooldown_seconds\\s*=\\s*\\d+",
+                "$1rate_limit_cooldown_seconds = " + rateLimitCooldownSeconds,
+                "rate_limit_cooldown_seconds");
         Files.writeString(toml, content, StandardCharsets.UTF_8);
 
         Files.deleteIfExists(serverLog());
         Processes.log("  run dir ready");
+    }
+
+    private static String replaceRequiredTomlSetting(
+            String content,
+            String regex,
+            String replacement,
+            String keyName) {
+        Matcher matcher = Pattern.compile(regex).matcher(content);
+        if (!matcher.find()) {
+            throw new IllegalStateException("Missing expected TOML key in template: " + keyName);
+        }
+        return matcher.replaceFirst(replacement);
     }
 }

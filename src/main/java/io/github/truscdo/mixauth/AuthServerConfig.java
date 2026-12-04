@@ -90,6 +90,14 @@ public final class AuthServerConfig {
         return Duration.ofSeconds(VALUES.pendingHandshakeTtlSeconds.get());
     }
 
+    public static boolean fallbackOnRateLimit() {
+        return VALUES.fallbackOnRateLimit.get();
+    }
+
+    public static int rateLimitCooldownSeconds() {
+        return VALUES.rateLimitCooldownSeconds.get();
+    }
+
     private static boolean isNonBlankString(Object value) {
         return value instanceof String stringValue && !stringValue.isBlank();
     }
@@ -114,6 +122,8 @@ public final class AuthServerConfig {
         final ModConfigSpec.IntValue mojangConnectTimeoutSeconds;
         final ModConfigSpec.IntValue mojangRequestTimeoutSeconds;
         final ModConfigSpec.IntValue pendingHandshakeTtlSeconds;
+        final ModConfigSpec.BooleanValue fallbackOnRateLimit;
+        final ModConfigSpec.IntValue rateLimitCooldownSeconds;
         final ModConfigSpec.ConfigValue<String> defaultLanguage;
         final ModConfigSpec.BooleanValue autoDetectPlayerLanguage;
 
@@ -190,6 +200,17 @@ public final class AuthServerConfig {
             pendingHandshakeTtlSeconds = builder
                     .comment("How long a pending online handshake may remain valid before it is discarded.")
                     .defineInRange("pending_handshake_ttl_seconds", 120, 5, 600);
+            fallbackOnRateLimit = builder
+                    .comment(
+                            "Whether to fall back to local offline-UUID classification when Mojang profile lookup (/minecraft/profile/lookup/name) returns HTTP 429.",
+                            "When enabled, confirmed offline UUIDs (standard offline / PCL / Nil) enter offline auth locally, and unknown UUIDs enter online handshake for hasJoined verification.",
+                            "Only applies to pre-login profile lookup HTTP 429; hasJoined verification and non-429 errors always disconnect strictly.")
+                    .define("fallback_on_rate_limit", true);
+            rateLimitCooldownSeconds = builder
+                    .comment(
+                            "Base cooldown duration, in seconds, after profile lookup HTTP 429 when fallback_on_rate_limit is enabled and the response omits Retry-After.",
+                            "Consecutive 429 responses back off exponentially up to max(base, 300) seconds. Set to 0 to disable cooldown caching.")
+                    .defineInRange("rate_limit_cooldown_seconds", 30, 0, 600);
 
             builder.pop();
             builder.push("localization");

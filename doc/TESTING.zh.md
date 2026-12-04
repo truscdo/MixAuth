@@ -27,7 +27,7 @@
 - **多语言一致性**：5 套语言文件（`zh_cn`/`en_us`/`es_es`/`pt_br`/`ru_ru`）键集合、非空及 `%s` 占位符数量一致性。
 - **缓存与密钥**：内存占用估算、RSA 密钥对预生成缓存（补货、阻塞、互不相同）。
 - **离线 UUID 检测**：标准/PCL/正版 UUID 及边界输入。
-- **profile 解析**：字段回退、非法结构兜底、`parseUndashedUuid`（含 1.21.11 不可变 properties 回归）。
+- **profile 解析与预检查限流回退**：字段回退、非法结构兜底、`parseUndashedUuid`（含 1.21.11 不可变 properties 回归）；`MojangClientRateLimitFallbackTest` 覆盖开关关闭/开启、前置校验优先、`Retry-After` / 指数退避与单调时钟边界、冷却期异步短路、到期单飞半开探测及热重载重置。
 
 ### 单元测试运行方式
 
@@ -83,7 +83,7 @@ gradlew.bat runGameTestServer
 用**真实服务器 + MCProtocolLib 纯 Java 无头客户端**做黑盒 E2E，覆盖 GameTest 触达不到的联网分支与多版本适配，作为「登录链/适配器不崩」的守门。由 JUnit 5 驱动（独立源集 `src/integrationTest`），基类 `LoginChainITBase`（`PER_CLASS` + `SharedLoginServerExtension`）在套件级共享管理 mock、服务器与客户端会话生命周期，逐场景做客户端/服务器双通道断言。
 
 - **离线注册/登录链**（`OfflineChainIT`，`@Tag offline`，6 次客户端连接按序执行）：mock 的 Mojang profile 预检固定返回 404，然后验证注册提示 → `/register` 自动登录 → 重进 `/login` → 正确密码放行 → 连续错误密码 → 达上限临时封禁断线 → 封禁中重进被拒 → 独立玩家使用 Unicode/符号/Emoji 密码注册与重进登录。
-- **在线预检与在线握手**（`OnlinePrefetchIT` / `OnlineHandshakePendingIT`，`@Tag online`）：本地 mock 覆盖 Mojang / Yggdrasil URL，验证 profile 查询返回 **429（限流）** / **畸形响应（解析失败）** 时的双通道表现，以及正常在线加密握手入服和 **hasJoined 500** 断线行为。
+- **在线预检与在线握手**（`OnlinePrefetchIT` / `OnlineHandshakePendingIT` / `RateLimitFallbackIT`，`@Tag online`）：本地 mock 覆盖 Mojang / Yggdrasil URL，验证显式关闭 `fallback_on_rate_limit=false` 时 profile 查询返回 **429（限流）** / **畸形响应（解析失败）** 的严格断开表现、正常在线加密握手入服及 **hasJoined 500** 断线行为；`RateLimitFallbackIT` 验证开启 `fallback_on_rate_limit=true`（默认开启，测试将 `rate_limit_cooldown_seconds` 设为 `4`）时标准离线 UUID 免检入服、随机 UUID 离线玩家触发 429 回退正版握手拒登、冷却期内短路不发 HTTP 请求、冷却到期探针恢复后离线注册以及限流期间正版首登成功。
 
 ### 真实服务器运行方式
 
@@ -103,7 +103,7 @@ gradlew.bat integrationTest -Plct.layer=online -Pminecraft_version=1.21.5 ^
 ### 说明
 
 - **版本隔离与缓存复用**：`matrix-it.bat` / `matrix-it.sh` / `matrix-build.bat` 自动开启 `-PversionedBuildDir=true` 与 `--project-cache-dir .gradle/project-cache/mc-<ver>`，将各版本产物隔离在 `build/mc-<ver>/` 下，切版或复跑可直接命中 `UP-TO-DATE`。
-- **套件级共享服务端**：Gradle 在每个版本开始时执行 `prepareServerRun/classes/createServerLaunchScript`；JUnit 扩展 `SharedLoginServerExtension` 在首个有效测试类启动一次 mock + 服务器（devlaunch 直启，注入 mock URL 与 `-Dfml.modFolders`），配置签名一致（`useMock` / `trusted`）的后续测试类直接复用同一进程；全部测试类结束后由 Root Store 自动 RCON 停服（超时采集 jstack 并强杀兜底）并**统一归档 1 份**日志。
+- **套件级共享服务端**：Gradle 在每个版本开始时执行 `prepareServerRun/classes/createServerLaunchScript`；JUnit 扩展 `SharedLoginServerExtension` 在首个有效测试类启动一次 mock + 服务器（devlaunch 直启，注入 mock URL 与 `-Dfml.modFolders`），配置签名一致（`useMock` / `trusted` / `fallbackOnRateLimit` / `rateLimitCooldownSeconds`）的后续测试类直接复用同一进程；全部测试类结束后由 Root Store 自动 RCON 停服（超时采集 jstack 并强杀兜底）并**统一归档 1 份**日志。
 - **动态端口与 JDK 解析**：默认通过本地空闲端口动态分配游戏 / RCON / mock 端口（避免 `-j N` 多版本并发冲突），支持 `SPORT` / `RCON_PORT` / `MOCK_PORT` / `RCON_PW` 环境变量显式覆盖；`LctConfig` 优先使用当前测试 JVM 的 `java.home`（自动透传 Gradle Toolchain），其次回退 `JAVA_HOME`。
 - **无外部客户端依赖**：客户端由 `org.geysermc.mcprotocollib:protocol` 在测试进程内直接驱动，不依赖外置二进制。
 - 报告与归档：矩阵脚本运行时位于 `build/mc-<ver>/reports/integrationTest/`（HTML）与 `build/mc-<ver>/test-results/integrationTest/`（XML），套件结束统一归档位于 `build/mc-<ver>/reports/integrationTest/artifacts/shared-server/`（直接跑 `./gradlew integrationTest` 且未传 `-PversionedBuildDir=true` 时位于 `build/` 对应目录）。

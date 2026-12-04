@@ -33,6 +33,16 @@ public abstract class LoginChainITBase {
         return true;
     }
 
+    /** 是否开启登录前预检查 429 自动回退。 */
+    protected boolean fallbackOnRateLimit() {
+        return true;
+    }
+
+    /** 开启 429 自动回退时的基础冷却秒数。 */
+    protected int rateLimitCooldownSeconds() {
+        return 30;
+    }
+
     protected IntegrationServerManager server;
     protected MockServerManager mock;
     protected Path serverLog;

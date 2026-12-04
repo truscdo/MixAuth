@@ -57,6 +57,14 @@ request_timeout_seconds = 10
 #How long a pending online handshake may remain valid before it is discarded.
 #Range: 5 ~ 600
 pending_handshake_ttl_seconds = 120
+#Whether to fall back to local offline-UUID classification when Mojang profile lookup (/minecraft/profile/lookup/name) returns HTTP 429.
+#When enabled, confirmed offline UUIDs (standard offline / PCL / Nil) enter offline auth locally, and unknown UUIDs enter online handshake for hasJoined verification.
+#Only applies to pre-login profile lookup HTTP 429; hasJoined verification and non-429 errors always disconnect strictly.
+fallback_on_rate_limit = true
+#Base cooldown duration, in seconds, after profile lookup HTTP 429 when fallback_on_rate_limit is enabled and the response omits Retry-After.
+#Consecutive 429 responses back off exponentially up to max(base, 300) seconds. Set to 0 to disable cooldown caching.
+#Range: 0 ~ 600
+rate_limit_cooldown_seconds = 30
 
 [localization]
 #Default language used when player locale auto-detection is disabled or no supported locale is available.

@@ -28,11 +28,12 @@ canonicalOfflineProfile.id= UUID(OfflinePlayer:username)
 查询 canonicalOfflineProfile.id 和 clientUuid 对应的 offline_client_aliases
         ├─ 命中 → OfflineGate
         └─ 未命中 → OfflineModeDetector
-                          ├─ CONFIRMED → OfflineGate
-                          └─ NEEDS_VERIFICATION → Mojang 预检查
-                                                   ├─ ONLINE → 正版握手
-                                                   ├─ OFFLINE → OfflineGate
-                                                   └─ API 或数据异常 → 拒绝连接
+                ├─ CONFIRMED → OfflineGate
+                └─ NEEDS_VERIFICATION → Mojang 预检查
+                         ├─ ONLINE → 正版握手
+                         ├─ HTTP 429 且开启限流回退 → 回退正版分类 → 正版握手
+                         ├─ OFFLINE → OfflineGate
+                         └─ 429(未开启限流回退) / 5xx / 非法响应 / 网络异常 → 拒绝连接
 
 OfflineGate
         ↓

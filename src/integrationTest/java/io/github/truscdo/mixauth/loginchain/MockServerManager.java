@@ -98,19 +98,32 @@ public final class MockServerManager {
             return;
         }
         Processes.kill(mockProc);
+        if (mockProc != null) {
+            Processes.waitExit(mockProc, 5);
+        }
         try {
             Path pidFile = LoginChainRunDir.runDir().resolve("mock.pid");
             if (Files.exists(pidFile)) {
                 String pid = Files.readString(pidFile, StandardCharsets.US_ASCII).trim();
-                if (!pid.isEmpty())
-                    ProcessHandle.of(Long.parseLong(pid)).ifPresent(ProcessHandle::destroyForcibly);
+                if (!pid.isEmpty()) {
+                    ProcessHandle.of(Long.parseLong(pid)).ifPresent(handle -> {
+                        handle.destroyForcibly();
+                        for (int i = 0; i < 50 && handle.isAlive(); i++) {
+                            Processes.sleepMs(50);
+                        }
+                    });
+                }
             }
         } catch (IOException ignored) {
+        }
+        for (int i = 0; i < 100 && Processes.portListening(LctConfig.MOCK_PORT); i++) {
+            Processes.sleepMs(50);
         }
         try {
             Files.deleteIfExists(LoginChainRunDir.runDir().resolve("mock.pid"));
         } catch (IOException ignored) {
         }
+        mockProc = null;
         started = false;
     }
 
