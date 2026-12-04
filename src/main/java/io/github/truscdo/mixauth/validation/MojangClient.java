@@ -1,5 +1,8 @@
 package io.github.truscdo.mixauth.validation;
 
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
 import com.mojang.authlib.GameProfile;
 import io.github.truscdo.mixauth.AuthServerConfig;
 import io.github.truscdo.mixauth.compat.ProfileCompat;
@@ -14,6 +17,7 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.UUID;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.CompletableFuture;
@@ -40,9 +44,14 @@ import java.util.function.Function;
 public final class MojangClient {
     private static final Logger LOGGER = LogUtil.getLogger();
 
+    private static final String EXPECTED_PROFILE_LOOKUP_PATH_SUFFIX = "/minecraft/profile/lookup/name/";
+    private static final String EXPECTED_HAS_JOINED_PATH_SUFFIX = "/session/minecraft/hasJoined";
+
     /**
      * Mojang profile lookup URL。默认指向生产 API；测试经 JVM system property
      * {@code mixauth.profile_lookup_url} 覆盖指向本地 mock（生产行为零变化）。
+     * 自定义覆盖 URL 须保留 {@code /minecraft/profile/lookup/name/} 结尾，
+     * 且 404 须返回含匹配 {@code path} 字段的 {@code application/json} 对象。
      */
     private static final String PROFILE_LOOKUP_BY_NAME_URL = System.getProperty(
             "mixauth.profile_lookup_url",
@@ -51,15 +60,27 @@ public final class MojangClient {
     /**
      * Mojang session server hasJoined URL。默认指向生产 API；测试经 JVM system property
      * {@code mixauth.has_joined_url} 覆盖指向本地 mock（生产行为零变化）。
+     * 自定义覆盖 URL 须保留 {@code /session/minecraft/hasJoined} 结尾。
      */
     private static final String HAS_JOINED_URL = System.getProperty(
             "mixauth.has_joined_url",
             "https://sessionserver.mojang.com/session/minecraft/hasJoined");
 
-    /** 共享 HttpClient：连接复用，避免每次请求重建。 */
-    private static final HttpClient HTTP_CLIENT = HttpClient.newBuilder()
-            .connectTimeout(AuthServerConfig.mojangConnectTimeout())
-            .build();
+    static {
+        if (!isValidProfileLookupBaseUrl(PROFILE_LOOKUP_BY_NAME_URL)) {
+            LOGGER.error("Invalid Mojang profile lookup endpoint URL configured: {}", PROFILE_LOOKUP_BY_NAME_URL);
+        }
+        if (!isValidHasJoinedBaseUrl(HAS_JOINED_URL)) {
+            LOGGER.error("Invalid Mojang hasJoined endpoint URL configured: {}", HAS_JOINED_URL);
+        }
+    }
+
+    /** 延迟初始化共享 HttpClient：连接复用，且避免纯单元测试未加载 ModConfig 时触发静态初始化失败。 */
+    private static final class DefaultHttpClientHolder {
+        private static final HttpClient INSTANCE = HttpClient.newBuilder()
+                .connectTimeout(AuthServerConfig.mojangConnectTimeout())
+                .build();
+    }
 
     /**
      * Mojang HTTP 专用有界执行器：仿 {@code HELLO_EXECUTOR} 的健壮模式。
@@ -116,6 +137,20 @@ public final class MojangClient {
     }
 
     public static PreLoginCheckResult syncPreLoginCheck(String username, UUID requestedProfileId) {
+        return syncPreLoginCheck(
+                DefaultHttpClientHolder.INSTANCE,
+                PROFILE_LOOKUP_BY_NAME_URL,
+                AuthServerConfig.mojangRequestTimeout(),
+                username,
+                requestedProfileId);
+    }
+
+    static PreLoginCheckResult syncPreLoginCheck(
+            HttpClient httpClient,
+            String profileLookupBaseUrl,
+            Duration requestTimeout,
+            String username,
+            UUID requestedProfileId) {
         if (username == null || username.isBlank()) {
             LOGGER.warn("syncPreLoginCheck called with empty username, disconnecting");
             return new PreLoginCheckResult.Disconnect(
@@ -123,22 +158,47 @@ public final class MojangClient {
                     requestedProfileId,
                     AuthLocalizedText.of("auth.validation.reason.missing_username"));
         }
+        if (requestedProfileId == null) {
+            LOGGER.warn("syncPreLoginCheck called with null requestedProfileId for {}, disconnecting", username);
+            return new PreLoginCheckResult.Disconnect(
+                    username,
+                    null,
+                    AuthLocalizedText.of("auth.validation.reason.server_internal_error"));
+        }
+        if (!isValidProfileLookupBaseUrl(profileLookupBaseUrl)) {
+            LOGGER.error("Invalid Mojang profile lookup endpoint URL configured: {}; refusing pre-login check for {}",
+                    profileLookupBaseUrl, username);
+            return new PreLoginCheckResult.Disconnect(
+                    username,
+                    requestedProfileId,
+                    AuthLocalizedText.of("auth.validation.reason.mojang_api_unavailable"));
+        }
 
         try {
-            String url = PROFILE_LOOKUP_BY_NAME_URL + encode(username);
+            String encodedUsername = encode(username);
+            URI requestUri = URI.create(profileLookupBaseUrl.trim() + encodedUsername);
             HttpRequest request = HttpRequest.newBuilder()
-                    .uri(URI.create(url))
+                    .uri(requestUri)
                     .GET()
-                    .timeout(AuthServerConfig.mojangRequestTimeout())
+                    .timeout(requestTimeout)
                     .build();
-            HttpResponse<String> response = HTTP_CLIENT.send(request,
+            HttpResponse<String> response = httpClient.send(request,
                     HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
 
             int statusCode = response.statusCode();
             String body = response.body();
 
-            if (statusCode == 404 || statusCode == 204) {
-                return new PreLoginCheckResult.Offline(username);
+            if (statusCode == 404) {
+                if (isValidProfileNotFoundResponse(response, requestUri, username, encodedUsername)) {
+                    return new PreLoginCheckResult.Offline(username);
+                }
+                LOGGER.warn(
+                        "Mojang profile lookup returned unexpected 404 response for {} (contentType={}); refusing offline classification",
+                        username,
+                        extractContentTypeMediaType(response));
+                return new PreLoginCheckResult.Disconnect(
+                        username, requestedProfileId,
+                        AuthLocalizedText.of("auth.validation.reason.mojang_api_unavailable"));
             }
             if (statusCode == 429) {
                 LOGGER.warn("Mojang profile lookup rate limited for {} (HTTP 429)", username);
@@ -191,8 +251,121 @@ public final class MojangClient {
         }
     }
 
+    static boolean isValidProfileLookupBaseUrl(String rawUrl) {
+        return isValidEndpointBaseUrl(rawUrl, EXPECTED_PROFILE_LOOKUP_PATH_SUFFIX);
+    }
+
+    static boolean isValidHasJoinedBaseUrl(String rawUrl) {
+        return isValidEndpointBaseUrl(rawUrl, EXPECTED_HAS_JOINED_PATH_SUFFIX);
+    }
+
+    private static boolean isValidEndpointBaseUrl(String rawUrl, String expectedPathSuffix) {
+        if (rawUrl == null || rawUrl.isBlank()) {
+            return false;
+        }
+        URI uri;
+        try {
+            uri = URI.create(rawUrl.trim());
+        } catch (IllegalArgumentException exception) {
+            return false;
+        }
+        String scheme = uri.getScheme();
+        if (scheme == null || (!"http".equalsIgnoreCase(scheme) && !"https".equalsIgnoreCase(scheme))) {
+            return false;
+        }
+        String host = uri.getHost();
+        if (host == null || host.isBlank()) {
+            return false;
+        }
+        if (uri.getRawQuery() != null || uri.getRawFragment() != null) {
+            return false;
+        }
+        String rawPath = uri.getRawPath();
+        String normalizedPath = uri.normalize().getRawPath();
+        if (rawPath == null || normalizedPath == null || hasDotPathSegment(rawPath)) {
+            return false;
+        }
+        return rawPath.endsWith(expectedPathSuffix) && normalizedPath.endsWith(expectedPathSuffix);
+    }
+
+    private static boolean hasDotPathSegment(String rawPath) {
+        int start = 0;
+        while (start <= rawPath.length()) {
+            int slash = rawPath.indexOf('/', start);
+            String segment = slash < 0 ? rawPath.substring(start) : rawPath.substring(start, slash);
+            if (".".equals(segment) || "..".equals(segment)) {
+                return true;
+            }
+            if (slash < 0) {
+                break;
+            }
+            start = slash + 1;
+        }
+        return false;
+    }
+
+    static boolean isValidProfileNotFoundResponse(
+            HttpResponse<String> response,
+            URI requestUri,
+            String username,
+            String encodedUsername) {
+        if (response == null || requestUri == null || username == null || encodedUsername == null) {
+            return false;
+        }
+        String mediaType = extractContentTypeMediaType(response);
+        if (!"application/json".equalsIgnoreCase(mediaType)) {
+            return false;
+        }
+        String body = response.body();
+        if (body == null || body.isBlank()) {
+            return false;
+        }
+        JsonElement parsed;
+        try {
+            parsed = JsonParser.parseString(body);
+        } catch (RuntimeException exception) {
+            return false;
+        }
+        if (!parsed.isJsonObject()) {
+            return false;
+        }
+        JsonObject root = parsed.getAsJsonObject();
+        JsonElement pathElement = root.get("path");
+        if (pathElement == null || !pathElement.isJsonPrimitive() || !pathElement.getAsJsonPrimitive().isString()) {
+            return false;
+        }
+        String returnedPath = pathElement.getAsString().trim();
+        if (returnedPath.isEmpty()) {
+            return false;
+        }
+        return matchesExpectedPath(returnedPath, requestUri.getPath())
+                || matchesExpectedPath(returnedPath, requestUri.getRawPath())
+                || matchesExpectedPath(returnedPath, EXPECTED_PROFILE_LOOKUP_PATH_SUFFIX + username)
+                || matchesExpectedPath(returnedPath, EXPECTED_PROFILE_LOOKUP_PATH_SUFFIX + encodedUsername);
+    }
+
+    private static boolean matchesExpectedPath(String returnedPath, String expectedPath) {
+        return expectedPath != null && returnedPath.equalsIgnoreCase(expectedPath);
+    }
+
+    private static String extractContentTypeMediaType(HttpResponse<?> response) {
+        String contentType = response.headers().firstValue("Content-Type").orElse(null);
+        if (contentType == null || contentType.isBlank()) {
+            return null;
+        }
+        int semicolonIndex = contentType.indexOf(';');
+        String mediaType = (semicolonIndex >= 0 ? contentType.substring(0, semicolonIndex) : contentType).trim();
+        return mediaType.isEmpty() ? null : mediaType;
+    }
+
     private static HasJoinedResult doRequestHasJoined(String username, String serverHash) {
-        String url = HAS_JOINED_URL + "?username=" + encode(username) + "&serverId=" + encode(serverHash);
+        if (!isValidHasJoinedBaseUrl(HAS_JOINED_URL)) {
+            LOGGER.error("Invalid Mojang hasJoined endpoint URL configured: {}; refusing session validation for {}",
+                    HAS_JOINED_URL, username);
+            return new HasJoinedResult(username, 0, "", false,
+                    AuthLocalizedText.of("auth.validation.reason.mojang_api_unavailable"), null);
+        }
+        String url = HAS_JOINED_URL.trim() + "?username=" + encode(username) + "&serverId=" + encode(serverHash);
 
         return httpGet(url, response -> {
             int statusCode = response.statusCode();
@@ -239,7 +412,7 @@ public final class MojangClient {
                     .GET()
                     .timeout(AuthServerConfig.mojangRequestTimeout())
                     .build();
-            HttpResponse<String> response = HTTP_CLIENT.send(request,
+            HttpResponse<String> response = DefaultHttpClientHolder.INSTANCE.send(request,
                     HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
             return successHandler.apply(response);
         } catch (InterruptedException e) {
