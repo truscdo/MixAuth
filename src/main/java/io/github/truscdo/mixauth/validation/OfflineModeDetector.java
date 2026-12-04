@@ -4,9 +4,7 @@ import io.github.truscdo.mixauth.LogUtil;
 import org.slf4j.Logger;
 
 import java.nio.charset.StandardCharsets;
-import java.util.Locale;
 import java.util.UUID;
-import java.util.regex.Pattern;
 
 /**
  * 离线模式 UUID 检测器。
@@ -19,8 +17,9 @@ import java.util.regex.Pattern;
  * <ul>
  * <li><b>标准离线 UUID</b> — 使用
  * {@code UUID.nameUUIDFromBytes("OfflinePlayer:" + username)} 重算对比（确定性）</li>
- * <li><b>PCL 专有离线 UUID</b> — 结构特征 + 用户名字长验证</li>
- * <li><b>未知类型</b> — 非标准离线 / 非 PCL，需进一步查验</li>
+ * <li><b>PCL 专有离线 UUID</b> — 位特征校验 + 用户名字长验证（1～16 字符）</li>
+ * <li><b>Nil 离线占位 UUID</b> — 全零 UUID（{@code 00000000-0000-0000-0000-000000000000}），覆盖 PojavLauncher 等客户端占位标识</li>
+ * <li><b>未知类型</b> — 非标准离线 / 非 PCL / 非 Nil，需进一步查验</li>
  * </ul>
  *
  * <p>
@@ -34,7 +33,13 @@ import java.util.regex.Pattern;
  */
 public final class OfflineModeDetector {
     private static final Logger LOGGER = LogUtil.getLogger();
-    private static final Pattern HEX32 = Pattern.compile("^[0-9a-f]{32}$");
+
+    private static final long PCL_MSB_MASK = 0xFFFF_FFFF_FFFF_F000L;
+    private static final long PCL_MSB_EXPECTED = 0x0000_0000_0000_3000L;
+    private static final long PCL_LENGTH_MASK = 0x0FFFL;
+    private static final long PCL_LSB_VARIANT = 0x9L;
+    private static final int MIN_USERNAME_LENGTH = 1;
+    private static final int MAX_USERNAME_LENGTH = 16;
 
     private OfflineModeDetector() {
     }
@@ -61,16 +66,18 @@ public final class OfflineModeDetector {
         STANDARD_OFFLINE,
         /** PCL 专有离线 UUID（结构特征 + 用户名字长匹配） */
         PCL_OFFLINE,
+        /** 全零 Nil 离线占位 UUID（如 PojavLauncher 等客户端使用的 {@code 00000000-0000-0000-0000-000000000000}） */
+        NIL_OFFLINE,
 
-        /** 无法识别的 UUID 类型（非标准离线、非 PCL） */
+        /** 无法识别的 UUID 类型（非标准离线、非 PCL、非 Nil） */
         UNKNOWN
     }
 
     /**
      * 检测结果详情。
      *
-     * @param result  定性结果（确认 / 带查验）
-     * @param type    UUID 类型详细分类
+     * @param result 定性结果（确认 / 待查验）
+     * @param type   UUID 类型详细分类
      */
     public record CheckResult(
             DetectionResult result,
@@ -85,7 +92,7 @@ public final class OfflineModeDetector {
         }
 
         /**
-         * 快速判断此结果是否为"带查验"。
+         * 快速判断此结果是否为"待查验"。
          *
          * @return 当且仅当 {@code result == NEEDS_VERIFICATION}
          */
@@ -103,40 +110,31 @@ public final class OfflineModeDetector {
      */
     public static CheckResult check(String username, UUID uuid) {
         // 参数基本校验
-        if (username == null || username.isBlank()) {
-            // 用户名为空，无法检测
-            return new CheckResult(
-                    DetectionResult.NEEDS_VERIFICATION,
-                    UuidType.UNKNOWN);
-        }
-        if (uuid == null) {
-            // UUID 为空，无法检测
-            return new CheckResult(
-                    DetectionResult.NEEDS_VERIFICATION,
-                    UuidType.UNKNOWN);
-        }
-
-        String uuidStr = normalize(uuid);
-        if (uuidStr == null) {
-            // UUID 格式无效
+        if (username == null || username.isBlank() || uuid == null) {
             return new CheckResult(
                     DetectionResult.NEEDS_VERIFICATION,
                     UuidType.UNKNOWN);
         }
 
         // 1. 方案一：重算标准离线 UUID 对比 ★ 确定性
-        CheckResult standardResult = checkStandardOffline(username, uuid, uuidStr);
+        CheckResult standardResult = checkStandardOffline(username, uuid);
         if (standardResult != null) {
             return standardResult;
         }
 
         // 2. 方案二：PCL 专有 UUID 检测
-        CheckResult pclResult = checkPclOffline(username, uuidStr);
+        CheckResult pclResult = checkPclOffline(username, uuid);
         if (pclResult != null) {
             return pclResult;
         }
 
-        // 3. 兜底：未通过以上检测，需要进一步查验
+        // 3. 方案三：全零 Nil 占位 UUID 检测（如 PojavLauncher）
+        CheckResult nilResult = checkNilOffline(uuid);
+        if (nilResult != null) {
+            return nilResult;
+        }
+
+        // 4. 兜底：未通过以上检测，需要进一步查验
         return new CheckResult(
                 DetectionResult.NEEDS_VERIFICATION,
                 UuidType.UNKNOWN);
@@ -150,106 +148,72 @@ public final class OfflineModeDetector {
      *
      * @return 如果匹配则返回 CONFIRMED + STANDARD_OFFLINE，否则返回 {@code null}
      */
-    private static CheckResult checkStandardOffline(String username, UUID uuid, String uuidStr) {
-        try {
-            UUID expected = UUID.nameUUIDFromBytes(
-                    ("OfflinePlayer:" + username).getBytes(StandardCharsets.UTF_8));
-            if (expected.equals(uuid)) {
-                LOGGER.debug("Standard offline UUID confirmed for user '{}'", username);
-                // 标准离线 UUID：UUID.nameUUIDFromBytes("OfflinePlayer:" + username) 匹配
-                return new CheckResult(
-                        DetectionResult.CONFIRMED,
-                        UuidType.STANDARD_OFFLINE);
-            }
-
-            // 额外提供标准化后的字符串对比日志
-            String expectedStr = normalize(expected);
-            if (expectedStr != null && expectedStr.equals(uuidStr)) {
-                // 理论上不会走到这里（equals 已匹配），但保留以覆盖极端情况
-                LOGGER.debug("Standard offline UUID confirmed (string match) for user '{}'", username);
-                // 标准离线 UUID：重算结果与客户端提供的 UUID 字符串一致
-                return new CheckResult(
-                        DetectionResult.CONFIRMED,
-                        UuidType.STANDARD_OFFLINE);
-            }
-        } catch (Exception e) {
-            LOGGER.warn("Failed to recompute standard offline UUID for '{}'", username, e);
+    private static CheckResult checkStandardOffline(String username, UUID uuid) {
+        UUID expected = UUID.nameUUIDFromBytes(
+                ("OfflinePlayer:" + username).getBytes(StandardCharsets.UTF_8));
+        if (expected.equals(uuid)) {
+            LOGGER.debug("Standard offline UUID confirmed for user '{}'", username);
+            return new CheckResult(
+                    DetectionResult.CONFIRMED,
+                    UuidType.STANDARD_OFFLINE);
         }
         return null;
     }
 
     /**
-     * PCL 专有离线 UUID 检测：结构特征 + 用户名字长验证。
+     * PCL 专有离线 UUID 检测：基于高低 64 位掩码的结构特征 + 用户名字长验证。
      *
      * <p>
-     * PCL UUID 结构（文档第 8.8 节）：
+     * PCL UUID 位布局（32 位十六进制字符）：
      * </p>
-     * 
+     *
      * <pre>
-     *   chars[0-11] + "3" + chars[13-15] + "9" + chars[17-31]
-     *   前 12 位 + '3' = 用户名长度 hex（补 '0' 至 16 位）
-     *   后 15 位（索引 17-31）为哈希 hex
+     *   msb (bits 63..0) = 0000_0000_0000 (前 12 位 hex 全 0) | 3 (第 13 位版本 hex) | length (低 12 位长度 hex: 001..010)
+     *   lsb (bits 63..0) = 9 (第 17 位固定变体 hex) | hash (低 60 位哈希 hex，含 PCL2 皮肤调制末尾 5 位)
      * </pre>
      *
      * @return 如果结构匹配且用户名字长一致，返回 CONFIRMED + PCL_OFFLINE；否则 {@code null}
      */
-    private static CheckResult checkPclOffline(String username, String uuidStr) {
-        // 特征 1：版本位必须为 '3'
-        if (uuidStr.charAt(12) != '3') {
-            return null;
-        }
-        // 特征 2：变体位必须为 '9'（PCL 固定写 '9'）
-        if (uuidStr.charAt(16) != '9') {
+    private static CheckResult checkPclOffline(String username, UUID uuid) {
+        long msb = uuid.getMostSignificantBits();
+        long lsb = uuid.getLeastSignificantBits();
+
+        // 特征 1 & 2：前 12 位 hex 全 0、版本位（第 13 位 hex）为 3、变体位（第 17 位 hex）为 9
+        if ((msb & PCL_MSB_MASK) != PCL_MSB_EXPECTED || (lsb >>> 60) != PCL_LSB_VARIANT) {
             return null;
         }
 
-        // 特征 3：重构用户名长度（恢复被 '3' 替换掉的原始 char[12] 为 '0'）
-        // 拼接 chars[0-12) + '0' + chars[13-16) → 16 位 hex
-        String lenHex = uuidStr.substring(0, 12) + "0" + uuidStr.substring(13, 16);
-        int reconstructedLength;
-        try {
-            reconstructedLength = Integer.parseInt(lenHex, 16);
-        } catch (NumberFormatException e) {
-            LOGGER.warn("Failed to parse PCL length field from UUID: {}", lenHex);
+        // 特征 3：提取低 12 位作为用户名长度（原版与项目支持 1 ~ 16 字符）
+        int reconstructedLength = (int) (msb & PCL_LENGTH_MASK);
+        if (reconstructedLength < MIN_USERNAME_LENGTH || reconstructedLength > MAX_USERNAME_LENGTH) {
             return null;
         }
 
-        // Minecraft 用户名字长范围：3 ~ 16
-        if (reconstructedLength < 3 || reconstructedLength > 16) {
-            return null;
-        }
-
-        // 验证用户名长度是否匹配
+        // 长度不匹配时返回 null，不短路后续检测规则
         if (reconstructedLength != username.length()) {
-            // 结构像 PCL 但长度不匹配 → 标记为 NEEDS_VERIFICATION
             LOGGER.debug("UUID structure resembles PCL but length mismatch: expected={}, actual={}",
                     reconstructedLength, username.length());
-            // UUID 结构符合 PCL 特征，但推导的用户名长度与提供的用户名长度不匹配，无法确认
-            return new CheckResult(
-                    DetectionResult.NEEDS_VERIFICATION,
-                    UuidType.UNKNOWN);
+            return null;
         }
 
-        // 结构特征 + 长度都匹配 → 确认是 PCL 专有离线 UUID
         LOGGER.debug("PCL offline UUID confirmed for user '{}' (length={})", username, reconstructedLength);
-        // PCL 专有离线 UUID：结构特征匹配，用户名字长一致
         return new CheckResult(
                 DetectionResult.CONFIRMED,
                 UuidType.PCL_OFFLINE);
     }
 
-    // ========== 工具方法 ==========
-
     /**
-     * 将 UUID 标准化为 32 位小写无连字符 hex 字符串。
+     * Nil 离线占位 UUID 检测：全零 UUID（{@code 00000000-0000-0000-0000-000000000000}）。
      *
-     * @return 标准化后的字符串，如果格式无效则返回 {@code null}
+     * @return 如果是全零 UUID 则返回 CONFIRMED + NIL_OFFLINE，否则返回 {@code null}
      */
-    private static String normalize(UUID uuid) {
-        String raw = uuid.toString().replace("-", "").toLowerCase(Locale.ROOT);
-        if (raw.length() != 32 || !HEX32.matcher(raw).matches()) {
-            return null;
+    private static CheckResult checkNilOffline(UUID uuid) {
+        if (uuid.getMostSignificantBits() == 0L && uuid.getLeastSignificantBits() == 0L) {
+            LOGGER.debug("Nil offline UUID confirmed");
+            return new CheckResult(
+                    DetectionResult.CONFIRMED,
+                    UuidType.NIL_OFFLINE);
         }
-        return raw;
+        return null;
     }
 }

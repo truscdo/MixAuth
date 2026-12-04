@@ -16,12 +16,13 @@ import static org.junit.jupiter.api.Assertions.*;
  * {@link OfflineModeDetector} 的单元测试。
  *
  * <p>
- * 测试数据覆盖四类场景：
+ * 测试数据覆盖五类场景：
  * 标准离线 UUID（{@code UUID.nameUUIDFromBytes("OfflinePlayer:" + username)}
  * 重算对比，含带/不带连字符两种输入格式）；
- * PCL 专有离线 UUID（版本位 3 + 变体位 9 结构特征 + 用户名字长验证）；
+ * PCL 专有离线 UUID（前 12 位全 0 + 版本位 3 + 变体位 9 结构特征 + 1～16 字符长度验证）；
+ * Nil 离线占位 UUID（全零 {@code 00000000-0000-0000-0000-000000000000}）；
  * 正版 UUID（v4 随机，版本位 4 → 需进一步查验）；
- * 以及边界/异常（null / blank / 空用户名、null UUID 等 → 需进一步查验）。
+ * 以及边界/异常（非 PCL 的 v3+9 UUID、近似全零 UUID、null / blank / 空用户名、null UUID 等 → 需进一步查验）。
  * </p>
  *
  * @see OfflineModeDetector
@@ -45,6 +46,13 @@ class OfflineModeDetectorTest {
         assertTrue(result.isConfirmed(), () -> "应为 CONFIRMED，但得到: " + result);
         assertEquals(OfflineModeDetector.UuidType.PCL_OFFLINE, result.type(),
                 () -> "应为 PCL_OFFLINE，但得到: " + result.type());
+    }
+
+    private static void assertConfirmedNil(String username, String uuidStr) {
+        OfflineModeDetector.CheckResult result = OfflineModeDetector.check(username, UUID.fromString(uuidStr));
+        assertTrue(result.isConfirmed(), () -> "应为 CONFIRMED，但得到: " + result);
+        assertEquals(OfflineModeDetector.UuidType.NIL_OFFLINE, result.type(),
+                () -> "应为 NIL_OFFLINE，但得到: " + result.type());
     }
 
     private static void assertNeedsVerification(String username, String uuidStr) {
@@ -141,17 +149,21 @@ class OfflineModeDetectorTest {
         static Stream<Arguments> pclData() {
             // @formatter:off
             return Stream.of(
-                    Arguments.of("Alex",        "00000000-0000-3004-998f-501a96f4269a"),
-                    Arguments.of("Steve",       "00000000-0000-3005-998f-503099dcf29b"),
-                    Arguments.of("Notch",       "00000000-0000-3005-998f-503098015b54"),
-                    Arguments.of("Herobrine",   "00000000-0000-3009-9b3a-be36132d0408"),
-                    Arguments.of("jeb_",        "00000000-0000-3004-998f-501a96e12b18"),
-                    Arguments.of("Dinnerbone",  "00000000-0000-300a-9d86-fb6bd1a63e76"),
-                    Arguments.of("Grum",        "00000000-0000-3004-998f-501a96f74447"),
-                    Arguments.of("Player",      "00000000-0000-3006-998f-555b7570e899"),
-                    Arguments.of("test",        "00000000-0000-3004-998f-501a96ee52dc"),
-                    Arguments.of("Steve_123",   "00000000-0000-3009-9b3a-a5bf82b2c754"),
-                    Arguments.of("TestPlayer",  "00000000-0000-300a-9d84-e7824369704f")
+                    Arguments.of("A",                "00000000-0000-3001-998f-501a96f4269a"),
+                    Arguments.of("AB",               "00000000-0000-3002-998f-501a96f4269a"),
+                    Arguments.of("Alex",             "00000000-0000-3004-998f-501a96f4269a"),
+                    Arguments.of("Alex",             "00000000-0000-3004-998f-501a96f12345"),
+                    Arguments.of("Steve",            "00000000-0000-3005-998f-503099dcf29b"),
+                    Arguments.of("Notch",            "00000000-0000-3005-998f-503098015b54"),
+                    Arguments.of("Herobrine",        "00000000-0000-3009-9b3a-be36132d0408"),
+                    Arguments.of("jeb_",             "00000000-0000-3004-998f-501a96e12b18"),
+                    Arguments.of("Dinnerbone",       "00000000-0000-300a-9d86-fb6bd1a63e76"),
+                    Arguments.of("Grum",             "00000000-0000-3004-998f-501a96f74447"),
+                    Arguments.of("Player",           "00000000-0000-3006-998f-555b7570e899"),
+                    Arguments.of("test",             "00000000-0000-3004-998f-501a96ee52dc"),
+                    Arguments.of("Steve_123",        "00000000-0000-3009-9b3a-a5bf82b2c754"),
+                    Arguments.of("TestPlayer",       "00000000-0000-300a-9d84-e7824369704f"),
+                    Arguments.of("Player_16_Chars1", "00000000-0000-3010-998f-501a96f4269a")
             );
             // @formatter:on
         }
@@ -177,19 +189,100 @@ class OfflineModeDetectorTest {
             String alexPclUuid = "00000000-0000-3004-998f-501a96f4269a";
             return Stream.of(
                     Arguments.of("AlexX", alexPclUuid), // 长度 5
-                    Arguments.of("Al", alexPclUuid) // 长度 2（非法用户名但 UUID 结构匹配）
+                    Arguments.of("Al", alexPclUuid), // 长度 2（与 UUID 中长度字段 4 不匹配）
+                    Arguments.of("Alex", "00000000-0000-3000-998f-501a96f4269a"), // 长度位为 0（越界）
+                    Arguments.of("Player_17_Chars_X", "00000000-0000-3011-998f-501a96f4269a"), // 长度位为 17（越界）
+                    Arguments.of("Alex", "00000000-0000-3004-898f-501a96f4269a") // 变体位非 9
             );
         }
 
         @ParameterizedTest(name = "[{index}] username=\"{0}\"")
         @MethodSource("pclMismatchData")
-        @DisplayName("PCL 结构 UUID 但用户名长度不匹配 → NEEDS_VERIFICATION")
+        @DisplayName("PCL 结构 UUID 但用户名长度不匹配或结构越界 → NEEDS_VERIFICATION")
         void mismatchLength(String username, String uuidStr) {
             OfflineModeDetector.CheckResult result = OfflineModeDetector.check(username, UUID.fromString(uuidStr));
             assertTrue(result.needsVerification(),
                     () -> "长度不匹配应为 NEEDS_VERIFICATION，但得到: " + result);
             // 不是 CONFIRMED 的 PCL_OFFLINE（因为长度不匹配判定为 UNKNOWN）
             assertNotEquals(OfflineModeDetector.UuidType.PCL_OFFLINE, result.type());
+        }
+    }
+
+    // ========================================================================
+    // Nested: 非 PCL 的 v3 + 变体 9 UUID（回归：不抛 NumberFormatException / 不误判）
+    // ========================================================================
+
+    @Nested
+    @DisplayName("非 PCL 的 v3 + 变体 9 UUID — 不抛异常且返回 NEEDS_VERIFICATION")
+    class NonPclV3Variant9 {
+
+        static Stream<Arguments> nonPclV3Variant9Data() {
+            return Stream.of(
+                    // 真实日志出现过的前导非零 v3 + 变体 9 UUID（曾触发 Integer.parseInt 溢出异常）
+                    Arguments.of("ExternalPlayer", "d4b40162-d391-3d6c-9000-000000000000"),
+                    Arguments.of("Alex", "ffffffff-ffff-3004-998f-501a96f4269a"),
+                    Arguments.of("Alex", "80000000-0000-3004-998f-501a96f4269a"),
+                    Arguments.of("Alex", "00000001-0000-3004-998f-501a96f4269a"),
+                    Arguments.of("Alex", "12345678-9abc-3004-9def-0123456789ab"));
+        }
+
+        @ParameterizedTest(name = "[{index}] uuid={1}")
+        @MethodSource("nonPclV3Variant9Data")
+        @DisplayName("前导位非全 0 的 v3 + 变体 9 UUID → 无异常且返回 NEEDS_VERIFICATION + UNKNOWN")
+        void shouldNotThrowOrMatchPcl(String username, String uuidStr) {
+            UUID uuid = UUID.fromString(uuidStr);
+            OfflineModeDetector.CheckResult result = assertDoesNotThrow(
+                    () -> OfflineModeDetector.check(username, uuid));
+            assertTrue(result.needsVerification(), () -> "应为 NEEDS_VERIFICATION，但得到: " + result);
+            assertEquals(OfflineModeDetector.UuidType.UNKNOWN, result.type());
+        }
+    }
+
+    // ========================================================================
+    // Nested: 全零 Nil 离线占位 UUID（PojavLauncher 等）
+    // ========================================================================
+
+    @Nested
+    @DisplayName("Nil 离线占位 UUID — 全零 UUID 本地确认")
+    class NilOffline {
+
+        private static final String NIL_UUID = "00000000-0000-0000-0000-000000000000";
+
+        static Stream<String> validUsernames() {
+            return Stream.of("A", "AB", "Alex", "Player_16_Chars1", "玩家");
+        }
+
+        @ParameterizedTest(name = "[{index}] username=\"{0}\"")
+        @MethodSource("validUsernames")
+        @DisplayName("有效用户名 + 全零 Nil UUID → CONFIRMED + NIL_OFFLINE")
+        void confirmNilOffline(String username) {
+            assertConfirmedNil(username, NIL_UUID);
+        }
+
+        static Stream<String> nearNilUuids() {
+            return Stream.of(
+                    "00000000-0000-0000-0000-000000000001",
+                    "00000001-0000-0000-0000-000000000000",
+                    "00000000-0000-0000-8000-000000000000");
+        }
+
+        @ParameterizedTest(name = "[{index}] uuid={0}")
+        @MethodSource("nearNilUuids")
+        @DisplayName("近似全零但非全零 UUID → NEEDS_VERIFICATION + UNKNOWN")
+        void rejectNearNilUuid(String uuidStr) {
+            assertNeedsVerification("Alex", uuidStr);
+        }
+
+        @Test
+        @DisplayName("空或空白用户名即使传入全零 UUID 也应返回 NEEDS_VERIFICATION")
+        void invalidUsernameWithNilUuid() {
+            UUID nilUuid = UUID.fromString(NIL_UUID);
+            assertEquals(OfflineModeDetector.UuidType.UNKNOWN,
+                    OfflineModeDetector.check(null, nilUuid).type());
+            assertEquals(OfflineModeDetector.UuidType.UNKNOWN,
+                    OfflineModeDetector.check("", nilUuid).type());
+            assertEquals(OfflineModeDetector.UuidType.UNKNOWN,
+                    OfflineModeDetector.check("   ", nilUuid).type());
         }
     }
 
