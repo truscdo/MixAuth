@@ -61,8 +61,8 @@ public final class CommandSupport {
      * 记录命令执行失败日志，并返回面向玩家的通用错误文案。
      */
     public static String describeCommandFailure(CommandSourceStack source, String operation,
-            RuntimeException runtimeException) {
-        LOGGER.error("Auth command failed while {}", operation, runtimeException);
+            Throwable failure) {
+        LOGGER.error("Auth command failed while {}", operation, failure);
         return AuthTranslations.textForSource(source, "auth.command.failure.internal");
     }
 

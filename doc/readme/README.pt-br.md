@@ -69,6 +69,14 @@ Até que um jogador offline se registre ou faça login, ele permanece em estado 
 - **Tempo limite de login**: Jogadores offline registrados devem fazer login dentro do tempo limite configurado ou serão desconectados, evitando que permaneçam indefinidamente no estado de autenticação pendente.
 - **Invalidação de registros de login sem senha**: Alterar uma senha offline ou ter a senha redefinida por um administrador limpa os registros de login confiáveis existentes do jogador, impedindo que esses registros sejam reutilizados para login sem senha.
 
+### 7. Comandos Adicionais de Gerenciamento da Whitelist
+
+No modo offline (`online-mode=false`), o comando nativo `/whitelist` do servidor tem uma falha evidente que torna muito difícil manter um servidor offline com a whitelist ativada:
+
+- **O UUID da Mojang é consultado primeiro**: Mesmo com o servidor em modo offline, o comando nativo `/whitelist add <jogador>` ainda consulta primeiro a Mojang pela rede para obter o UUID premium (ou usa o cache local `usercache.json`). Quando o nome de um jogador offline coincide com o de qualquer conta premium real, a whitelist nativa grava o UUID premium por engano, de modo que o jogador offline fica "adicionado à whitelist", mas continua sendo rejeitado ao entrar porque seu UUID offline não corresponde.
+
+O MixAuth oferece um comando independente de gerenciamento da whitelist para administradores, `/auth whitelist`, no qual o administrador especifica explicitamente o modo de identidade (`ONLINE` / `OFFLINE`) e edita e grava diretamente o `whitelist.json` nativo. Ele é totalmente compatível com o mecanismo nativo `/whitelist on|off|reload` e com o fluxo de handshake de login.
+
 ## Configuração
 
 ### Arquivo de Configuração
@@ -155,6 +163,9 @@ Notas adicionais:
 | --- | --- |
 | `auth setpassword <UUID\|nomeDeUsuário> <senha> <confirmarSenha>` | Define ou redefine a senha offline do jogador especificado. Nomes com caracteres não ASCII ou espaços devem ser colocados entre aspas (por exemplo, `"Jogador Um"`); o autocompletar com Tab adiciona aspas automaticamente. |
 | `auth remove <UUID\|nomeDeUsuário>` | Exclui todos os dados armazenados do jogador especificado: sua entrada na lista de jogadores conhecidos, senha offline, registros de bloqueio e registros de login sem senha. Na próxima vez que entrar, o mod o tratará como um jogador novo. Nomes com caracteres não ASCII ou espaços devem ser colocados entre aspas; o autocompletar com Tab adiciona aspas automaticamente. |
+| `auth whitelist add <ONLINE\|OFFLINE> <nomeDeUsuário>` | Adiciona um jogador à whitelist nativa no modo de identidade indicado (premium `ONLINE` ou offline `OFFLINE`), contornando o `usercache.json` nativo e conflitos de nomes premium. Nomes com caracteres não ASCII devem ser colocados entre aspas duplas (por exemplo, `"João"`). |
+| `auth whitelist remove <ONLINE\|OFFLINE> <UUID\|nomeDeUsuário>` | Remove com precisão uma entrada da whitelist nativa no modo de identidade indicado; quando nenhuma entrada `ONLINE` é encontrada localmente, o UUID atual é consultado automaticamente na API da Mojang (para lidar com mudanças de nome premium); o autocompletar com Tab é isolado por modo e escapa automaticamente nomes não ASCII. |
+| `auth whitelist list` | Lista todos os jogadores da whitelist nativa e indica com o UUID se cada entrada é premium (`ONLINE`) ou offline (`OFFLINE`), com base no UUID offline padrão. |
 
 ## Compilação
 

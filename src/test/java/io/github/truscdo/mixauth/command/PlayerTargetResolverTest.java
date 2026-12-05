@@ -41,4 +41,22 @@ class PlayerTargetResolverTest {
         KnownPlayerDao.KnownPlayerEntry special = new KnownPlayerDao.KnownPlayerEntry(uuid, "a\"b\\c", "OFFLINE");
         assertEquals("\"a\\\"b\\\\c\"", PlayerTargetResolver.formatSuggestedTarget(special, "a"));
     }
+
+    @Test
+    void stripLeadingQuoteLowerAndEmptyPrefixTargetFormatting() {
+        assertEquals("", PlayerTargetResolver.stripLeadingQuoteLower(null));
+        assertEquals("", PlayerTargetResolver.stripLeadingQuoteLower(""));
+        assertEquals("", PlayerTargetResolver.stripLeadingQuoteLower("\""));
+        assertEquals("", PlayerTargetResolver.stripLeadingQuoteLower("'"));
+        assertEquals("中文", PlayerTargetResolver.stripLeadingQuoteLower("\"中文"));
+        assertEquals("steve", PlayerTargetResolver.stripLeadingQuoteLower("'Steve"));
+
+        UUID uuid = UUID.fromString("12345678-1234-1234-1234-123456789abc");
+        assertEquals("Steve_01", PlayerTargetResolver.formatTargetSuggestion("Steve_01", uuid, ""));
+        assertEquals("\"玩家A\"", PlayerTargetResolver.formatTargetSuggestion("玩家A", uuid, ""));
+        assertEquals(uuid.toString(), PlayerTargetResolver.formatTargetSuggestion("", uuid, ""));
+        assertEquals(uuid.toString(), PlayerTargetResolver.formatTargetSuggestion("Steve_01", uuid, "123456"));
+        assertNull(PlayerTargetResolver.formatTargetSuggestion("Steve_01", uuid, "other"));
+        assertNull(PlayerTargetResolver.formatTargetSuggestion("Steve_01", uuid, null));
+    }
 }

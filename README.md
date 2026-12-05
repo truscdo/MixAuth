@@ -69,6 +69,14 @@ Until an offline player registers or logs in, they remain in a pending authentic
 - **Login timeout**: Registered offline players must log in within the configured time limit or they are disconnected, preventing them from remaining indefinitely in the pending authentication state.
 - **Passwordless login record invalidation**: Changing an offline password or having an administrator reset it clears the player's existing trusted login records, preventing those records from being reused for passwordless login.
 
+### 7. Additional Whitelist Management Commands
+
+In offline mode (`online-mode=false`), the vanilla `/whitelist` command has a clear flaw that makes a whitelisted offline server very hard to maintain:
+
+- **Mojang UUID is queried first**: Even when the server runs in offline mode, the vanilla `/whitelist add <player>` command still queries Mojang over the network for the premium UUID first (or hits the local `usercache.json` cache). When an offline player's name collides with any real premium account, the vanilla whitelist erroneously stores the premium UUID, so the offline player is "added to the whitelist" but is still rejected at join time because their offline UUID does not match.
+
+MixAuth provides a standalone administrator whitelist management command, `/auth whitelist`, which lets administrators explicitly specify the identity mode (`ONLINE` / `OFFLINE`) and directly edit and persist the vanilla `whitelist.json`. It is fully compatible with the vanilla `/whitelist on|off|reload` mechanism and the login handshake flow.
+
 ## Configuration
 
 ### Configuration File
@@ -155,6 +163,9 @@ Additional notes:
 | --- | --- |
 | `auth setpassword <UUID\|username> <password> <confirmPassword>` | Set or reset the offline password for the specified player. Enclose usernames containing non-ASCII characters or spaces in quotes (for example, `"Name With Space"`); Tab completion adds quotes automatically. |
 | `auth remove <UUID\|username>` | Delete all stored data for the specified player: their known player list entry, offline password, ban records, and passwordless login records. The next time they join, the mod treats them as a first-time player. Enclose usernames containing non-ASCII characters or spaces in quotes; Tab completion adds quotes automatically. |
+| `auth whitelist add <ONLINE\|OFFLINE> <username>` | Add a player to the vanilla whitelist under the specified identity mode (premium `ONLINE` or offline `OFFLINE`), bypassing the vanilla `usercache.json` and premium-name squatting conflicts. Enclose usernames containing non-ASCII characters in double quotes (for example, `"Stevé"`). |
+| `auth whitelist remove <ONLINE\|OFFLINE> <UUID\|username>` | Remove a vanilla whitelist entry precisely under the specified identity mode. When no `ONLINE` entry is found locally, the current UUID is queried from the Mojang API automatically (handling premium name changes); Tab completion is isolated by mode and escapes non-ASCII names automatically. |
+| `auth whitelist list` | List all players in the vanilla whitelist and label each entry as premium (`ONLINE`) or offline (`OFFLINE`) together with its UUID, based on the standard offline UUID. |
 
 ## Build
 

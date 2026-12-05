@@ -44,19 +44,45 @@ public final class PlayerTargetResolver {
     }
 
     /**
-     * 剥离前导引号（{@code "} 或 {@code '}）并转为小写；为空时返回 null。
+     * 剥离最多一个前导引号（{@code "} 或 {@code '}）并转为小写；空输入或仅引号返回 {@code ""}。
      */
-    static String extractSuggestionPrefix(String remaining) {
+    static String stripLeadingQuoteLower(String remaining) {
         if (remaining == null || remaining.isEmpty()) {
-            return null;
+            return "";
         }
         String stripped = (remaining.charAt(0) == '"' || remaining.charAt(0) == '\'')
                 ? remaining.substring(1)
                 : remaining;
-        if (stripped.isEmpty()) {
+        return stripped.toLowerCase(Locale.ROOT);
+    }
+
+    /**
+     * 剥离前导引号（{@code "} 或 {@code '}）并转为小写；为空时返回 null（大型已知名单不响应空前缀全量查询）。
+     */
+    static String extractSuggestionPrefix(String remaining) {
+        String prefix = stripLeadingQuoteLower(remaining);
+        return prefix.isEmpty() ? null : prefix;
+    }
+
+    /**
+     * 统一格式化玩家目标补全建议文本：用户名命中时返回按 Brigadier 规则转义的名称，
+     * 否则若 UUID 命中（或名称缺失且允许空前缀全量补全）则返回小写 UUID。
+     */
+    static String formatTargetSuggestion(String username, UUID uuid, String queryLower) {
+        if (queryLower == null) {
             return null;
         }
-        return stripped.toLowerCase(Locale.ROOT);
+        boolean hasName = username != null && !username.isBlank();
+        if (hasName && (queryLower.isEmpty() || username.toLowerCase(Locale.ROOT).startsWith(queryLower))) {
+            return StringArgumentType.escapeIfRequired(username);
+        }
+        if (uuid != null) {
+            String uuidStr = uuid.toString().toLowerCase(Locale.ROOT);
+            if (queryLower.isEmpty() || uuidStr.startsWith(queryLower)) {
+                return uuidStr;
+            }
+        }
+        return null;
     }
 
     /**
@@ -66,18 +92,7 @@ public final class PlayerTargetResolver {
         if (entry == null || queryLower == null || queryLower.isEmpty()) {
             return null;
         }
-        String username = entry.username();
-        if (username != null && username.toLowerCase(Locale.ROOT).startsWith(queryLower)) {
-            return StringArgumentType.escapeIfRequired(username);
-        }
-        UUID uuid = entry.playerUuid();
-        if (uuid != null) {
-            String uuidStr = uuid.toString().toLowerCase(Locale.ROOT);
-            if (uuidStr.startsWith(queryLower)) {
-                return uuidStr;
-            }
-        }
-        return null;
+        return formatTargetSuggestion(entry.username(), entry.playerUuid(), queryLower);
     }
 
     /**

@@ -74,7 +74,9 @@ if (project.minecraft_version == '1.21.1') {
         // 26.1.2 / 26.2 / 26.3 复用同一覆盖实现
         sourceSets.main.java.srcDir 'src/neo-1.21.11/java'
         sourceSets.main.java.exclude { element ->
-            (element.name == 'PermissionCompat.java' || element.name == 'ProfileCompat.java')
+            (element.name == 'PermissionCompat.java'
+                    || element.name == 'ProfileCompat.java'
+                    || element.name == 'WhitelistCompat.java')
                     && element.file.absolutePath.replace('\\', '/').contains('/src/main/java/')
         }
     }

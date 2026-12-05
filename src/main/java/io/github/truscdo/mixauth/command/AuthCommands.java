@@ -49,7 +49,8 @@ public final class AuthCommands {
                                 .suggests(PlayerTargetResolver.KNOWN_PLAYERS)
                                 .executes(context -> removePlayer(
                                         context.getSource(),
-                                        StringArgumentType.getString(context, "target")))));
+                                        StringArgumentType.getString(context, "target")))))
+                .then(AuthWhitelistCommand.builder());
     }
 
     /**

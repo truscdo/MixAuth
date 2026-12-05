@@ -69,6 +69,14 @@
 - **登录超时**：已注册的离线玩家必须在规定时间内完成登录，超时后会被断开连接，避免长期停留在待认证状态。
 - **免密登录记录失效**：玩家修改离线密码或管理员重置密码后，会清除该玩家已有的可信登录记录，防止旧记录继续用于免密登录。
 
+### 7. 额外的白名单管理命令
+
+在离线模式（`online-mode=false`）下，原版服务端自带的 `/whitelist` 命令存在明显缺陷，导致离线服务器开启白名单后极难维护：
+
+- **默认优先查询 Mojang UUID**：即使服务端处于离线模式，原版 `/whitelist add <玩家名>` 仍会优先通过网络接口向 Mojang 查询正版 UUID（或命中本地 `usercache.json` 缓存）。当离线玩家的名字与任意真实正版账号重名时，原版白名单会错误地写入正版 UUID，结果离线玩家虽被“加入白名单”，入服时仍因离线 UUID 不匹配而被拒绝连接。
+
+MixAuth 提供独立的管理员白名单管理命令 `/auth whitelist`，由管理员显式指定身份模式（`ONLINE` / `OFFLINE`）直接编辑并持久化原版 `whitelist.json`，与原版 `/whitelist on|off|reload` 机制及登录握手流程完全兼容。
+
 ## 配置
 
 ### 配置文件位置
@@ -155,6 +163,9 @@ auto_detect_player_language = true
 | --- | --- |
 | `auth setpassword <UUID\|用户名> <密码> <确认密码>` | 为指定玩家设置或重置离线密码。若用户名包含非 ASCII 字符或空格，请用引号包裹（如 `"中文 玩家"`）；Tab 补全会自动添加引号与转义。 |
 | `auth remove <UUID\|用户名>` | 彻底清除指定玩家的所有存储数据（已知名单、离线密码、封禁记录、免密记录）。下次加入服务器时将回到首次登录状态。若用户名包含非 ASCII 字符或空格，请用引号包裹；Tab 补全会自动添加引号与转义。 |
+| `auth whitelist add <ONLINE\|OFFLINE> <玩家名>` | 按指定身份模式（正版 `ONLINE` 或离线 `OFFLINE`）将玩家加入原版白名单，绕过原版 `usercache.json` 与正版名抢注冲突。包含非 ASCII 字符的用户名请用英文双引号包裹（如 `"测试玩家"`）。 |
+| `auth whitelist remove <ONLINE\|OFFLINE> <UUID\|玩家名>` | 按指定身份模式精准移除原版白名单条目；`ONLINE` 本地未命中时会自动向 Mojang API 查询当前 UUID（适配正版改名）；Tab 补全按模式隔离并自动转义非 ASCII 名称。 |
+| `auth whitelist list` | 列出原版白名单全部玩家，并依据标准离线 UUID 标注每条记录属于正版（`ONLINE`）或离线（`OFFLINE`）及其 UUID。 |
 
 ## 构建打包
 
