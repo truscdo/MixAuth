@@ -1,7 +1,6 @@
 package io.github.truscdo.mixauth.validation;
 
 import com.mojang.authlib.GameProfile;
-import io.github.truscdo.mixauth.LogUtil;
 import io.github.truscdo.mixauth.localization.AuthLocalizedText;
 import net.minecraft.core.UUIDUtil;
 import net.minecraft.network.Connection;
@@ -11,48 +10,21 @@ import net.minecraft.network.protocol.login.ServerboundKeyPacket;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.util.Crypt;
 import net.minecraft.util.CryptException;
-import org.slf4j.Logger;
 
 import javax.crypto.Cipher;
 import javax.crypto.SecretKey;
 import java.math.BigInteger;
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
+import java.net.SocketAddress;
 import java.security.KeyPair;
 import java.security.SecureRandom;
+import java.util.Objects;
 import java.util.UUID;
-import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.RejectedExecutionException;
-import java.util.concurrent.ThreadPoolExecutor;
-import java.util.concurrent.TimeUnit;
-import java.util.function.Supplier;
 
 public final class OnlineHandshakeValidationService {
-    private static final Logger LOGGER = LogUtil.getLogger();
     private static final SecureRandom SECURE_RANDOM = new SecureRandom();
-
-    /**
-     * 慢路径执行器：固定少量线程 + 有界队列。缓存被掏空时在后台等待生产者补货，
-     * 队列满则拒绝（客户端收到"服务器繁忙"断开），避免任务无限堆积。
-     */
-    private static final ExecutorService HELLO_EXECUTOR = createHelloExecutor();
-
-    private static ExecutorService createHelloExecutor() {
-        ThreadPoolExecutor executor = new ThreadPoolExecutor(
-                1,
-                2,
-                60L,
-                TimeUnit.SECONDS,
-                new ArrayBlockingQueue<>(256),
-                runnable -> {
-                    Thread thread = new Thread(runnable, "mixauth-keygen");
-                    thread.setDaemon(true);
-                    return thread;
-                },
-                new ThreadPoolExecutor.AbortPolicy());
-        executor.allowCoreThreadTimeOut(true);
-        return executor;
-    }
 
     private OnlineHandshakeValidationService() {
     }
@@ -62,46 +34,20 @@ public final class OnlineHandshakeValidationService {
     }
 
     /**
-     * 开始正版握手。RSA 密钥对来源为 {@link KeyPairCache}，生成已剥离出服务器主线程：
-     * <ul>
-     * <li>快路径：缓存命中，主线程仅做非阻塞取用 + 组装报文（微秒级，无冻结）；</li>
-     * <li>慢路径：缓存被掏空（突发/洪水）时，改由后台线程等待生产者补货，
-     * 主线程绝不执行 RSA 密钥生成。</li>
-     * </ul>
-     * 调用方须在 future 完成后再发送 Hello 报文（建议回到服务器主线程发送）。
+     * 开始正版握手。复用服务端启动时生成的全局静态 RSA-1024 密钥对（与原版一致），
+     * 登记待处理握手并构造加密请求报文。
      */
-    public static CompletableFuture<ClientboundHelloPacket> beginValidationAsync(
+    public static ClientboundHelloPacket beginValidation(
+            MinecraftServer server,
             Connection connection,
             ServerboundHelloPacket packet,
             String serverId) {
-        KeyPair keyPair = KeyPairCache.poll();
-        if (keyPair != null) {
-            return completeOrFailed(() -> buildHello(connection, packet, serverId, keyPair));
-        }
-
-        LOGGER.warn("Key pair cache drained; deferring handshake for {} to background key generation", packet.name());
-        try {
-            return CompletableFuture.supplyAsync(
-                    () -> buildHello(connection, packet, serverId, awaitKeyPair()),
-                    HELLO_EXECUTOR);
-        } catch (RejectedExecutionException rejectedExecutionException) {
-            LOGGER.warn("Background key generation saturated; rejecting handshake for {}", packet.name());
-            return CompletableFuture.failedFuture(
-                    new IllegalStateException("Background key generation saturated", rejectedExecutionException));
-        }
+        Objects.requireNonNull(server, "server");
+        KeyPair keyPair = Objects.requireNonNull(server.getKeyPair(), "server keyPair");
+        return buildHello(connection, packet, serverId, keyPair);
     }
 
-    private static KeyPair awaitKeyPair() {
-        try {
-            return KeyPairCache.take();
-        } catch (InterruptedException interruptedException) {
-            Thread.currentThread().interrupt();
-            throw new IllegalStateException(
-                    "Interrupted while waiting for a pre-generated key pair", interruptedException);
-        }
-    }
-
-    private static ClientboundHelloPacket buildHello(
+    static ClientboundHelloPacket buildHello(
             Connection connection,
             ServerboundHelloPacket packet,
             String serverId,
@@ -120,15 +66,6 @@ public final class OnlineHandshakeValidationService {
                 serverId);
 
         return new ClientboundHelloPacket(serverId, keyPair.getPublic().getEncoded(), challenge, true);
-    }
-
-    private static CompletableFuture<ClientboundHelloPacket> completeOrFailed(
-            Supplier<ClientboundHelloPacket> supplier) {
-        try {
-            return CompletableFuture.completedFuture(supplier.get());
-        } catch (RuntimeException runtimeException) {
-            return CompletableFuture.failedFuture(runtimeException);
-        }
     }
 
     public static ValidationResult handleKey(
@@ -171,9 +108,34 @@ public final class OnlineHandshakeValidationService {
                 pendingHandshake.createdAt());
     }
 
-    /** 委托网络层发起 hasJoined 会话校验。 */
+    /**
+     * 根据服务端 {@code prevent-proxy-connections} 配置解析待传递给 Mojang {@code hasJoined}
+     * 的客户端 IP（与原版 {@code ServerLoginPacketListenerImpl} 一致）。
+     */
+    static InetAddress resolveClientAddress(boolean preventProxyConnections, SocketAddress remoteAddress) {
+        if (preventProxyConnections && remoteAddress instanceof InetSocketAddress inetSocketAddress) {
+            return inetSocketAddress.getAddress();
+        }
+        return null;
+    }
+
+    /** 委托网络层发起 hasJoined 会话校验，按服务端代理检测配置附带客户端 IP。 */
+    public static CompletableFuture<MojangClient.HasJoinedResult> requestHasJoined(
+            MinecraftServer server,
+            Connection connection,
+            ValidationResult result) {
+        Objects.requireNonNull(server, "server");
+        Objects.requireNonNull(connection, "connection");
+        Objects.requireNonNull(result, "result");
+        InetAddress clientAddress = resolveClientAddress(
+                server.getPreventProxyConnections(),
+                connection.getRemoteAddress());
+        return MojangClient.requestHasJoined(result.username(), result.serverHash(), clientAddress);
+    }
+
+    /** 委托网络层发起 hasJoined 会话校验（不附带客户端 IP）。 */
     public static CompletableFuture<MojangClient.HasJoinedResult> requestHasJoined(ValidationResult result) {
-        return MojangClient.requestHasJoined(result.username(), result.serverHash());
+        return MojangClient.requestHasJoined(result.username(), result.serverHash(), null);
     }
 
     public static GameProfile createOfflineProfile(String username) {

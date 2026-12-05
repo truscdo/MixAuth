@@ -123,8 +123,11 @@ public final class MockSessionServer {
         Map<String, String> query = parseQuery(exchange.getRequestURI().getRawQuery());
         String username = query.getOrDefault("username", "");
         String serverId = query.getOrDefault("serverId", "");
-        System.out
-                .println("[mock] hasJoined username=" + username + " serverId=" + serverId + " mode=" + currentHasJoinedMode);
+        String ip = query.get("ip");
+        System.out.println("[mock] hasJoined username=" + username
+                + " serverId=" + serverId
+                + (ip != null ? " ip=" + ip : "")
+                + " mode=" + currentHasJoinedMode);
 
         switch (currentHasJoinedMode) {
             case "404" -> send(exchange, 404, "{\"error\":\"NotFound\"}");

@@ -7,7 +7,7 @@ Adds login authentication to NeoForge servers running in offline mode.
 Main features:
 
 - Automatically distinguishes between premium and offline players during the login handshake.
-- Gives premium players the same login experience and account verification security on an offline-mode server as on an online-mode server.
+- Gives premium players the same login experience, account verification security, and transport encryption on an offline-mode server as on an online-mode server.
 - Provides standard password registration and login for offline players: restricts movement, blocks interaction and chat, and hides the real inventory before authentication, while offering secure password storage, brute-force protection, and time-limited passwordless login.
 
 ## Environment

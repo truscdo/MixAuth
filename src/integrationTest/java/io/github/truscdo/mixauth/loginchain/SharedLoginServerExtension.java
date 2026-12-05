@@ -41,11 +41,18 @@ public final class SharedLoginServerExtension implements BeforeAllCallback {
         boolean trusted = LctConfig.TRUSTED;
         boolean fallbackOnRateLimit = base.fallbackOnRateLimit();
         int rateLimitCooldownSeconds = base.rateLimitCooldownSeconds();
+        boolean preventProxyConnections = base.preventProxyConnections();
 
         ExtensionContext.Store rootStore = context.getRoot().getStore(NAMESPACE);
         SharedLoginHandle handle = rootStore.getOrComputeIfAbsent(
                 STORE_KEY, k -> new SharedLoginHandle(), SharedLoginHandle.class);
-        handle.ensureStarted(scenarioName, useMock, trusted, fallbackOnRateLimit, rateLimitCooldownSeconds);
+        handle.ensureStarted(
+                scenarioName,
+                useMock,
+                trusted,
+                fallbackOnRateLimit,
+                rateLimitCooldownSeconds,
+                preventProxyConnections);
         base.bindSharedHandle(handle);
     }
 
@@ -77,6 +84,7 @@ public final class SharedLoginServerExtension implements BeforeAllCallback {
         private boolean activeTrusted;
         private boolean activeFallbackOnRateLimit;
         private int activeRateLimitCooldownSeconds;
+        private boolean activePreventProxyConnections;
         private int restartArchiveIndex;
 
         public IntegrationServerManager server() {
@@ -96,13 +104,15 @@ public final class SharedLoginServerExtension implements BeforeAllCallback {
                 boolean useMock,
                 boolean trusted,
                 boolean fallbackOnRateLimit,
-                int rateLimitCooldownSeconds)
+                int rateLimitCooldownSeconds,
+                boolean preventProxyConnections)
                 throws IOException, InterruptedException {
             if (started
                     && activeUseMock == useMock
                     && activeTrusted == trusted
                     && activeFallbackOnRateLimit == fallbackOnRateLimit
                     && activeRateLimitCooldownSeconds == rateLimitCooldownSeconds
+                    && activePreventProxyConnections == preventProxyConnections
                     && server != null && server.isAlive()
                     && (!useMock || (mock != null && mock.isAlive()))) {
                 Processes.log("=== " + scenarioName + " reusing shared server ===");
@@ -132,7 +142,8 @@ public final class SharedLoginServerExtension implements BeforeAllCallback {
                     built = true;
                 }
 
-                LoginChainRunDir.prepare(trusted, fallbackOnRateLimit, rateLimitCooldownSeconds);
+                LoginChainRunDir.prepare(
+                        trusted, fallbackOnRateLimit, rateLimitCooldownSeconds, preventProxyConnections);
                 if (useMock) {
                     mock = new MockServerManager();
                     if (!mock.start()) {
@@ -155,6 +166,7 @@ public final class SharedLoginServerExtension implements BeforeAllCallback {
                 activeTrusted = trusted;
                 activeFallbackOnRateLimit = fallbackOnRateLimit;
                 activeRateLimitCooldownSeconds = rateLimitCooldownSeconds;
+                activePreventProxyConnections = preventProxyConnections;
                 started = true;
                 Processes.log("=== Shared login server ready ===");
             } catch (IOException | RuntimeException e) {

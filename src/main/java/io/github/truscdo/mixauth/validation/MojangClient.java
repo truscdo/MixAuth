@@ -11,6 +11,7 @@ import io.github.truscdo.mixauth.localization.AuthLocalizedText;
 import org.slf4j.Logger;
 
 import java.io.IOException;
+import java.net.InetAddress;
 import java.net.URI;
 import java.net.URLEncoder;
 import java.net.http.HttpClient;
@@ -84,8 +85,8 @@ public final class MojangClient {
     }
 
     /**
-     * Mojang HTTP 专用有界执行器：仿 {@code HELLO_EXECUTOR} 的健壮模式。
-     * 固定少量线程 + 有界队列，队列满时 {@link AbortPolicy} 立即拒绝（fail-fast），
+     * Mojang HTTP 专用有界执行器：固定少量线程 + 有界队列，队列满时
+     * {@link ThreadPoolExecutor.AbortPolicy} 立即拒绝（fail-fast），
      * 洪水只影响本执行器排队，不扩散到 commonPool 或主线程。
      */
     private static final ExecutorService HTTP_EXECUTOR = createHttpExecutor();
@@ -114,8 +115,17 @@ public final class MojangClient {
     }
 
     public static CompletableFuture<HasJoinedResult> requestHasJoined(String username, String serverHash) {
+        return requestHasJoined(username, serverHash, null);
+    }
+
+    public static CompletableFuture<HasJoinedResult> requestHasJoined(
+            String username,
+            String serverHash,
+            InetAddress clientAddress) {
         try {
-            return CompletableFuture.supplyAsync(() -> doRequestHasJoined(username, serverHash), HTTP_EXECUTOR);
+            return CompletableFuture.supplyAsync(
+                    () -> doRequestHasJoined(username, serverHash, clientAddress),
+                    HTTP_EXECUTOR);
         } catch (RejectedExecutionException rejectedExecutionException) {
             LOGGER.warn("Mojang HTTP executor saturated; rejecting hasJoined for {}", username);
             return CompletableFuture.failedFuture(rejectedExecutionException);
@@ -568,16 +578,57 @@ public final class MojangClient {
         return mediaType.isEmpty() ? null : mediaType;
     }
 
-    private static HasJoinedResult doRequestHasJoined(String username, String serverHash) {
-        if (!isValidHasJoinedBaseUrl(HAS_JOINED_URL)) {
+    static String buildHasJoinedUrl(
+            String hasJoinedBaseUrl,
+            String username,
+            String serverHash,
+            InetAddress clientAddress) {
+        StringBuilder url = new StringBuilder(hasJoinedBaseUrl.trim())
+                .append("?username=").append(encode(username))
+                .append("&serverId=").append(encode(serverHash));
+        if (clientAddress != null) {
+            String hostAddress = clientAddress.getHostAddress();
+            if (hostAddress != null && !hostAddress.isBlank()) {
+                url.append("&ip=").append(encode(hostAddress));
+            }
+        }
+        return url.toString();
+    }
+
+    private static HasJoinedResult doRequestHasJoined(
+            String username,
+            String serverHash,
+            InetAddress clientAddress) {
+        return doRequestHasJoined(
+                DefaultHttpClientHolder.INSTANCE,
+                HAS_JOINED_URL,
+                AuthServerConfig.mojangRequestTimeout(),
+                username,
+                serverHash,
+                clientAddress);
+    }
+
+    static HasJoinedResult doRequestHasJoined(
+            HttpClient httpClient,
+            String hasJoinedBaseUrl,
+            Duration requestTimeout,
+            String username,
+            String serverHash,
+            InetAddress clientAddress) {
+        if (username == null || username.isBlank() || serverHash == null || serverHash.isBlank()) {
+            LOGGER.warn("doRequestHasJoined called with empty username or serverHash");
+            return new HasJoinedResult(username, 0, "", false,
+                    AuthLocalizedText.of("auth.validation.reason.server_internal_error"), null);
+        }
+        if (!isValidHasJoinedBaseUrl(hasJoinedBaseUrl)) {
             LOGGER.error("Invalid Mojang hasJoined endpoint URL configured: {}; refusing session validation for {}",
-                    HAS_JOINED_URL, username);
+                    hasJoinedBaseUrl, username);
             return new HasJoinedResult(username, 0, "", false,
                     AuthLocalizedText.of("auth.validation.reason.mojang_api_unavailable"), null);
         }
-        String url = HAS_JOINED_URL.trim() + "?username=" + encode(username) + "&serverId=" + encode(serverHash);
+        String url = buildHasJoinedUrl(hasJoinedBaseUrl, username, serverHash, clientAddress);
 
-        return httpGet(url, response -> {
+        return httpGet(httpClient, requestTimeout, url, response -> {
             int statusCode = response.statusCode();
             String body = response.body();
             boolean success = statusCode == 200;
@@ -613,16 +664,17 @@ public final class MojangClient {
         T apply(HttpErrorType type);
     }
 
-    private static <T> T httpGet(String url, Function<HttpResponse<String>, T> successHandler,
+    private static <T> T httpGet(HttpClient httpClient, Duration requestTimeout, String url,
+            Function<HttpResponse<String>, T> successHandler,
             String errorContext,
             HttpErrorHandler<T> errorHandler) {
         try {
             HttpRequest request = HttpRequest.newBuilder()
                     .uri(URI.create(url))
                     .GET()
-                    .timeout(AuthServerConfig.mojangRequestTimeout())
+                    .timeout(requestTimeout)
                     .build();
-            HttpResponse<String> response = DefaultHttpClientHolder.INSTANCE.send(request,
+            HttpResponse<String> response = httpClient.send(request,
                     HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
             return successHandler.apply(response);
         } catch (InterruptedException e) {

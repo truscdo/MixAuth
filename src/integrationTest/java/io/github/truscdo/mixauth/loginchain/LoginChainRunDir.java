@@ -46,6 +46,15 @@ public final class LoginChainRunDir {
 
     public static void prepare(boolean trusted, boolean fallbackOnRateLimit, int rateLimitCooldownSeconds)
             throws IOException {
+        prepare(trusted, fallbackOnRateLimit, rateLimitCooldownSeconds, false);
+    }
+
+    public static void prepare(
+            boolean trusted,
+            boolean fallbackOnRateLimit,
+            int rateLimitCooldownSeconds,
+            boolean preventProxyConnections)
+            throws IOException {
         Path rd = runDir();
         Processes.log("=== prepare run dir: " + rd + " ===");
         Files.createDirectories(rd.resolve("config"));
@@ -68,6 +77,7 @@ public final class LoginChainRunDir {
         String props = String.join(System.lineSeparator(),
                 "server-port=" + LctConfig.SPORT,
                 "online-mode=false",
+                "prevent-proxy-connections=" + preventProxyConnections,
                 "enforce-secure-profile=false",
                 "enable-rcon=true",
                 "rcon.port=" + LctConfig.RCON_PORT,

@@ -7,7 +7,7 @@ Añade autenticación de inicio de sesión a los servidores de NeoForge que se e
 Características principales:
 
 - Distingue automáticamente entre jugadores premium y jugadores offline durante el handshake de inicio de sesión.
-- Para los jugadores premium, este mod ofrece en un servidor en modo offline la misma experiencia de inicio de sesión y seguridad de verificación de cuenta que en un servidor en modo en línea.
+- Para los jugadores premium, este mod ofrece en un servidor en modo offline la misma experiencia de inicio de sesión, la misma seguridad de verificación de cuenta y el mismo cifrado del tráfico que en un servidor en modo en línea.
 - Para los jugadores offline, ofrece registro e inicio de sesión estándar con contraseña: antes de la autenticación restringe el movimiento, bloquea las interacciones y el chat y oculta el inventario real, a la vez que proporciona almacenamiento seguro de contraseñas, protección contra fuerza bruta e inicio de sesión sin contraseña por tiempo limitado.
 
 ## Entorno

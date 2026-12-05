@@ -43,6 +43,11 @@ public abstract class LoginChainITBase {
         return 30;
     }
 
+    /** 是否开启服务端原版 prevent-proxy-connections（向 hasJoined 传入客户端 IP）。 */
+    protected boolean preventProxyConnections() {
+        return false;
+    }
+
     protected IntegrationServerManager server;
     protected MockServerManager mock;
     protected Path serverLog;

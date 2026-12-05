@@ -40,7 +40,6 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 import java.util.UUID;
-import java.util.concurrent.CompletionException;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.atomic.AtomicBoolean;
 
@@ -228,7 +227,7 @@ abstract class ServerLoginPacketListenerImplMixin {
                 return;
             }
 
-            OnlineHandshakeValidationService.requestHasJoined(validationResult)
+            OnlineHandshakeValidationService.requestHasJoined(this.server, this.connection, validationResult)
                     .whenComplete((result, throwable) -> auth$executeOnServer(
                             validationResult.username(),
                             () -> auth$finishValidation(validationResult, result, throwable)));
@@ -398,35 +397,24 @@ abstract class ServerLoginPacketListenerImplMixin {
 
     @Unique
     private void auth$beginOnlineHandshake(LoginRequestIdentity identity, ServerboundHelloPacket packet) {
-        // 密钥对由后台预生成/生成，绝不阻塞主线程；报文就绪后再回主线程发送。
-        OnlineHandshakeValidationService.beginValidationAsync(this.connection, packet, this.serverId)
-                .whenComplete(
-                        (helloPacket, throwable) -> this.auth$scheduleDeferredHello(identity, helloPacket, throwable));
-    }
-
-    @Unique
-    private void auth$scheduleDeferredHello(
-            LoginRequestIdentity identity,
-            ClientboundHelloPacket helloPacket,
-            Throwable throwable) {
-        auth$executeOnServer(identity.username(), () -> {
+        if (auth$isConnectionClosed()) {
+            return;
+        }
+        try {
+            ClientboundHelloPacket helloPacket = OnlineHandshakeValidationService.beginValidation(
+                    this.server, this.connection, packet, this.serverId);
             if (auth$isConnectionClosed()) {
                 OnlineHandshakeValidationService.clear(this.connection);
-                AUTH_LOGGER.debug("auth deferred online handshake skipped — client already disconnected");
-                return;
-            }
-            if (throwable != null) {
-                Throwable cause = throwable instanceof CompletionException completionException
-                        && completionException.getCause() != null
-                                ? completionException.getCause()
-                                : throwable;
-                AUTH_LOGGER.error("Failed to start online authentication handshake for {}", identity.username(), cause);
-                this.disconnect(AuthTranslations.componentForConfiguredLanguage(
-                        "auth.validation.reason.server_internal_error"));
                 return;
             }
             this.connection.send(helloPacket);
-        });
+        } catch (RuntimeException runtimeException) {
+            OnlineHandshakeValidationService.clear(this.connection);
+            AUTH_LOGGER.error("Failed to start online authentication handshake for {}", identity.username(),
+                    runtimeException);
+            this.disconnect(AuthTranslations.componentForConfiguredLanguage(
+                    "auth.validation.reason.server_internal_error"));
+        }
     }
 
     @Unique

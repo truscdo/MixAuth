@@ -7,7 +7,7 @@ Adiciona autenticação de login para servidores NeoForge executados em modo off
 Principais recursos:
 
 - Distingue automaticamente entre jogadores premium e offline durante o handshake de login.
-- Para jogadores premium, este mod oferece em um servidor em modo offline a mesma experiência de login e segurança na verificação de conta de um servidor em modo online.
+- Para jogadores premium, este mod oferece em um servidor em modo offline a mesma experiência de login, segurança na verificação de conta e criptografia do tráfego de um servidor em modo online.
 - Para jogadores offline, oferece registro e login padrão com senha: antes da autenticação, restringe o movimento, bloqueia interações e chat e oculta o inventário real, além de oferecer armazenamento seguro de senhas, proteção contra força bruta e login sem senha por tempo limitado.
 
 ## Ambiente
