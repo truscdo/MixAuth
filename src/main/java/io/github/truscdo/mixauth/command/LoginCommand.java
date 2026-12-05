@@ -4,6 +4,7 @@ import com.mojang.brigadier.Command;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import io.github.truscdo.mixauth.AuthServerConfig;
+import io.github.truscdo.mixauth.LogUtil;
 import io.github.truscdo.mixauth.compat.ProfileCompat;
 import io.github.truscdo.mixauth.offline.OfflineAuthService;
 import io.github.truscdo.mixauth.offline.OfflineAuthSessionService;
@@ -79,6 +80,7 @@ public final class LoginCommand {
         if (Boolean.TRUE.equals(verified)) {
             OfflineAuthService.recordTrustedOfflineLogin(playerUuid, CommandSupport.resolveRemoteIp(player));
             OfflineAuthSessionService.completeAuthentication(player, "auth.message.login_success");
+            LogUtil.auditLogin(ProfileCompat.name(player.getGameProfile()), "mode=OFFLINE, method=password");
             return;
         }
 

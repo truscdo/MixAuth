@@ -47,8 +47,8 @@ public class OnlineHandshakePendingIT extends LoginChainITBase {
             try (McClientDriver.ClientRun r = McClientDriver.launchYggdrasil("M1", username)) {
                 assertTrue(r.awaitJoin(90),
                         () -> failMsg("online handshake client", "Server was successfully joined", r));
-                assertTrue(r.awaitServerLog("auth validation continuing online login", 30),
-                        () -> failMsgServer("auth validation continuing online login", r));
+                assertTrue(r.awaitServerLog("Validation continuing online login", 30),
+                        () -> failMsgServer("Validation continuing online login", r));
             }
         } finally {
             clearKnownPlayer(username);
@@ -122,8 +122,8 @@ public class OnlineHandshakePendingIT extends LoginChainITBase {
                 assertTrue(r.awaitDisconnectReason("Online authentication failed: Internal server authentication error.", 90),
                         () -> failMsg("hasJoined500 client",
                                 "Online authentication failed: Internal server authentication error.", r));
-                assertTrue(r.awaitServerLog("auth validation failed after online handshake", 30),
-                        () -> failMsgServer("auth validation failed after online handshake", r));
+                assertTrue(r.awaitServerLog("Validation failed after online handshake", 30),
+                        () -> failMsgServer("Validation failed after online handshake", r));
             }
         } finally {
             clearKnownPlayer(username);

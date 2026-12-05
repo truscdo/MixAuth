@@ -114,6 +114,11 @@ rate_limit_cooldown_seconds = 30
 [localization]
 default_language = "en_us"
 auto_detect_player_language = true
+
+[logging]
+level = "INFO"
+debug_to_info = false
+audit_login = true
 ```
 
 ### 关键配置项说明
@@ -139,6 +144,9 @@ auto_detect_player_language = true
 | `online_validation.rate_limit_cooldown_seconds` | 开启 `fallback_on_rate_limit` 且响应未带 `Retry-After` 时，预检查遇 HTTP 429 后的基础冷却秒数（默认 `30`，范围 `0`–`600`）。连续 429 按指数退避至上限 `max(base, 300)` 秒；设为 `0` 关闭冷却缓存。 |
 | `localization.default_language` | 默认提示语言，支持 `zh_cn`、`en_us`、`es_es`、`pt_br`、`ru_ru`。 |
 | `localization.auto_detect_player_language` | 登录后是否在客户端语言匹配受支持语言时使用对应语言显示提示。 |
+| `logging.level` | MixAuth 模块级日志阈值（`OFF` / `ERROR` / `WARN` / `INFO` / `DEBUG`，默认 `INFO`）。低于阈值的日志不会输出；默认 `INFO` 下仅输出启动摘要与异常告警，常规登录流程静默。可通过 JVM 参数 `-Dmixauth.log_level=<LEVEL>` 覆盖。 |
+| `logging.debug_to_info` | 当 `logging.level = "DEBUG"` 时，是否将 `DEBUG` 诊断日志附加 `[DEBUG]` 前缀并通过底层 `INFO` 级别输出（默认 `false`），便于无需修改 `log4j2.xml` 直接在控制台和 `latest.log` 排障。 |
+| `logging.audit_login` | 是否在玩家最终通过认证进入游戏时输出 1 条精简 `INFO` 审计日志（默认 `true`），记录用户名与认证方式（`ONLINE` 或 `OFFLINE` 的 `password` / `trusted` / `register`）。 |
 
 补充说明：
 

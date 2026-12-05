@@ -1,5 +1,6 @@
 package io.github.truscdo.mixauth.offline;
 
+import io.github.truscdo.mixauth.AuthLogger;
 import io.github.truscdo.mixauth.compat.ProfileCompat;
 import io.github.truscdo.mixauth.AuthServerConfig;
 import io.github.truscdo.mixauth.LogUtil;
@@ -29,6 +30,7 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
 public final class OfflineAuthSessionService {
+    private static final AuthLogger LOGGER = LogUtil.getLogger(OfflineAuthSessionService.class);
     private static final Set<String> ALLOWED_PENDING_COMMANDS = Set.of("register", "login");
     private static final Map<UUID, PendingOfflineAuth> PENDING_OFFLINE_AUTHS = new ConcurrentHashMap<>();
 
@@ -87,7 +89,7 @@ public final class OfflineAuthSessionService {
         PendingOfflineAuth pendingOfflineAuth = PENDING_OFFLINE_AUTHS
                 .remove(ProfileCompat.uuid(player.getGameProfile()));
         if (pendingOfflineAuth == null) {
-            LogUtil.getLogger().warn("Attempted to complete authentication for player {} who has no pending auth",
+            LOGGER.warn("Attempted to complete authentication for player {} who has no pending auth",
                     ProfileCompat.name(player.getGameProfile()));
             return null;
         }

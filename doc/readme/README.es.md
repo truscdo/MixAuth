@@ -114,6 +114,11 @@ rate_limit_cooldown_seconds = 30
 [localization]
 default_language = "en_us"
 auto_detect_player_language = true
+
+[logging]
+level = "INFO"
+debug_to_info = false
+audit_login = true
 ```
 
 ### Opciones clave de configuración
@@ -139,6 +144,9 @@ auto_detect_player_language = true
 | `online_validation.rate_limit_cooldown_seconds` | Tiempo base de enfriamiento en segundos tras un HTTP 429 en la consulta previa de perfil cuando `fallback_on_rate_limit` está activado y falta `Retry-After` (por defecto `30`, rango `0`–`600`). Los 429 consecutivos aplican retroceso exponencial hasta `max(base, 300)`s; `0` desactiva la caché de enfriamiento. |
 | `localization.default_language` | Idioma predeterminado de los avisos. Valores admitidos: `zh_cn`, `en_us`, `es_es`, `pt_br`, `ru_ru`. |
 | `localization.auto_detect_player_language` | Indica si se deben mostrar los avisos en el idioma del cliente del jugador tras iniciar sesión, cuando ese idioma esté admitido. |
+| `logging.level` | Umbral de registro a nivel de módulo de MixAuth (`OFF` / `ERROR` / `WARN` / `INFO` / `DEBUG`, por defecto `INFO`). Las llamadas de registro por debajo del umbral se suprimen; con el valor predeterminado `INFO` solo se emiten el resumen de inicio y los avisos de anomalías, y el flujo habitual de inicio de sesión permanece silencioso. Puede sobrescribirse con la propiedad JVM `-Dmixauth.log_level=<LEVEL>`. |
+| `logging.debug_to_info` | Cuando `logging.level = "DEBUG"`, indica si se debe añadir el prefijo `[DEBUG]` a los registros de diagnóstico `DEBUG` y emitirlos con el nivel `INFO` subyacente (por defecto `false`), de modo que los administradores puedan diagnosticar directamente en la consola y en `latest.log` sin modificar `log4j2.xml`. |
+| `logging.audit_login` | Indica si se debe emitir un único registro de auditoría `INFO` conciso cuando un jugador completa finalmente la autenticación y entra al juego (por defecto `true`), registrando el nombre de usuario y el método de autenticación (`ONLINE`, o `OFFLINE` con `password` / `trusted` / `register`). |
 
 Notas adicionales:
 

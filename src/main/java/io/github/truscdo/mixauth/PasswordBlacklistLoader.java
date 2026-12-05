@@ -1,7 +1,5 @@
 package io.github.truscdo.mixauth;
 
-import org.slf4j.Logger;
-
 import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStream;
@@ -15,7 +13,7 @@ import java.util.Locale;
 import java.util.Set;
 
 public final class PasswordBlacklistLoader {
-    private static final Logger LOGGER = LogUtil.getLogger();
+    private static final AuthLogger LOGGER = LogUtil.getLogger(PasswordBlacklistLoader.class);
     private static final String BUILT_IN_RESOURCE = "/auth_password_blacklist.txt";
 
     private static Set<String> blacklist = Set.of();
@@ -23,21 +21,29 @@ public final class PasswordBlacklistLoader {
     private PasswordBlacklistLoader() {
     }
 
-    static void init() {
+    static int init() {
         Path externalFile = resolveBlacklistPath();
         if (!Files.isRegularFile(externalFile)) {
-            ensureParentDir(externalFile);
-            if (copyBuiltInTo(externalFile)) {
-                LOGGER.info("Created password blacklist file: {}", externalFile);
-            } else {
-                LOGGER.warn("Failed to create password blacklist file, falling back to built-in resource.");
-                blacklist = loadFromResource(BUILT_IN_RESOURCE);
-                LOGGER.info("Loaded built-in password blacklist ({} entries)", blacklist.size());
-                return;
+            try {
+                ensureParentDir(externalFile);
+                copyBuiltInTo(externalFile);
+                LOGGER.debug("Created password blacklist file: {}", externalFile);
+            } catch (IOException ioException) {
+                LOGGER.warn("Failed to create password blacklist at {} ({}: {}), falling back to built-in resource",
+                        externalFile, ioException.getClass().getSimpleName(), ioException.getMessage());
+                LOGGER.debug("Password blacklist external initialization failure detail", ioException);
+                blacklist = loadBuiltInFallback();
+                return blacklist.size();
             }
         }
-        blacklist = loadFromFile(externalFile);
-        LOGGER.info("Loaded password blacklist from: {} ({} entries)", externalFile, blacklist.size());
+        try {
+            blacklist = loadFromFile(externalFile);
+            LOGGER.debug("Loaded password blacklist from: {} ({} entries)", externalFile, blacklist.size());
+        } catch (IOException ioException) {
+            LOGGER.error("Failed to read password blacklist: {}", externalFile, ioException);
+            blacklist = Set.of();
+        }
+        return blacklist.size();
     }
 
     public static boolean isBlacklisted(String password) {
@@ -59,52 +65,42 @@ public final class PasswordBlacklistLoader {
         return Path.of(configuredPath).normalize();
     }
 
-    private static void ensureParentDir(Path filePath) {
-        try {
-            Path parent = filePath.getParent();
-            if (parent != null) {
-                Files.createDirectories(parent);
-            }
-        } catch (IOException ioException) {
-            LOGGER.error("Failed to create parent directory for: {}", filePath, ioException);
+    private static void ensureParentDir(Path filePath) throws IOException {
+        Path parent = filePath.getParent();
+        if (parent != null) {
+            Files.createDirectories(parent);
         }
     }
 
-    private static boolean copyBuiltInTo(Path targetPath) {
+    private static void copyBuiltInTo(Path targetPath) throws IOException {
+        try (InputStream inputStream = PasswordBlacklistLoader.class.getResourceAsStream(BUILT_IN_RESOURCE)) {
+            if (inputStream == null) {
+                throw new IOException("Built-in password blacklist resource not found: " + BUILT_IN_RESOURCE);
+            }
+            Files.copy(inputStream, targetPath, StandardCopyOption.REPLACE_EXISTING);
+        }
+    }
+
+    private static Set<String> loadBuiltInFallback() {
         try (InputStream inputStream = PasswordBlacklistLoader.class.getResourceAsStream(BUILT_IN_RESOURCE)) {
             if (inputStream == null) {
                 LOGGER.error("Built-in password blacklist resource not found: {}", BUILT_IN_RESOURCE);
-                return false;
+                return Set.of();
             }
-            Files.copy(inputStream, targetPath, StandardCopyOption.REPLACE_EXISTING);
-            return true;
-        } catch (IOException ioException) {
-            LOGGER.error("Failed to copy built-in password blacklist to: {}", targetPath, ioException);
-            return false;
-        }
-    }
-
-    private static Set<String> loadFromResource(String resourcePath) {
-        InputStream inputStream = PasswordBlacklistLoader.class.getResourceAsStream(resourcePath);
-        if (inputStream == null) {
-            LOGGER.warn("Built-in password blacklist resource not found: {}", resourcePath);
-            return Set.of();
-        }
-
-        try (BufferedReader reader = new BufferedReader(new InputStreamReader(inputStream, StandardCharsets.UTF_8))) {
-            return readLines(reader);
+            try (BufferedReader reader = new BufferedReader(new InputStreamReader(inputStream, StandardCharsets.UTF_8))) {
+                Set<String> loaded = readLines(reader);
+                LOGGER.debug("Loaded built-in password blacklist ({} entries)", loaded.size());
+                return loaded;
+            }
         } catch (IOException ioException) {
             LOGGER.error("Failed to read built-in password blacklist", ioException);
             return Set.of();
         }
     }
 
-    private static Set<String> loadFromFile(Path filePath) {
+    private static Set<String> loadFromFile(Path filePath) throws IOException {
         try (BufferedReader reader = Files.newBufferedReader(filePath, StandardCharsets.UTF_8)) {
             return readLines(reader);
-        } catch (IOException ioException) {
-            LOGGER.error("Failed to read password blacklist: {}", filePath, ioException);
-            return Set.of();
         }
     }
 

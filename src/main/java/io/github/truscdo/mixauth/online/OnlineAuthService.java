@@ -1,15 +1,15 @@
 package io.github.truscdo.mixauth.online;
 
 import com.mojang.authlib.GameProfile;
+import io.github.truscdo.mixauth.AuthLogger;
 import io.github.truscdo.mixauth.KnownPlayerService;
 import io.github.truscdo.mixauth.compat.ProfileCompat;
 import io.github.truscdo.mixauth.LogUtil;
-import org.slf4j.Logger;
 
 import java.util.UUID;
 
 public final class OnlineAuthService {
-    private static final Logger LOGGER = LogUtil.getLogger();
+    private static final AuthLogger LOGGER = LogUtil.getLogger(OnlineAuthService.class);
 
     private OnlineAuthService() {
     }
@@ -21,7 +21,7 @@ public final class OnlineAuthService {
         }
 
         KnownPlayerService.recordKnownPlayer(onlineUuid, ProfileCompat.name(profile), LoginMode.ONLINE);
-        LOGGER.info("Recorded online login for {}", ProfileCompat.name(profile));
+        LOGGER.debug("Recorded online login for {}", ProfileCompat.name(profile));
     }
 
     public enum LoginMode {

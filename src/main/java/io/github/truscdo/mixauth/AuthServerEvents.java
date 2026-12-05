@@ -13,13 +13,12 @@ import net.minecraft.network.Connection;
 import net.minecraft.server.level.ServerPlayer;
 import net.neoforged.neoforge.event.RegisterCommandsEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
-import org.slf4j.Logger;
 
 import java.util.Objects;
 import java.util.UUID;
 
 public final class AuthServerEvents {
-    private static final Logger LOGGER = LogUtil.getLogger();
+    private static final AuthLogger LOGGER = LogUtil.getLogger(AuthServerEvents.class);
 
     private AuthServerEvents() {
     }
@@ -75,6 +74,7 @@ public final class AuthServerEvents {
                     case OFFLINE -> "auth.login_mode.offline";
                 })));
         if (loginMode != OnlineAuthService.LoginMode.OFFLINE) {
+            LogUtil.auditLogin(username, "mode=ONLINE");
             return;
         }
 
@@ -85,6 +85,7 @@ public final class AuthServerEvents {
                     player,
                     "auth.message.trusted_login_bypass",
                     OfflineAuthService.describeTrustedLoginWindow(language)));
+            LogUtil.auditLogin(username, "mode=OFFLINE, method=trusted");
             return;
         }
 

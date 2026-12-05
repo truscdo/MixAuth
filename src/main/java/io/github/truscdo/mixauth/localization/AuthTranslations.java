@@ -1,6 +1,7 @@
 package io.github.truscdo.mixauth.localization;
 
 import io.github.truscdo.mixauth.AuthLanguages;
+import io.github.truscdo.mixauth.AuthLogger;
 import io.github.truscdo.mixauth.AuthMod;
 import io.github.truscdo.mixauth.AuthServerConfig;
 import io.github.truscdo.mixauth.LogUtil;
@@ -10,7 +11,6 @@ import com.google.gson.JsonParser;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
-import org.slf4j.Logger;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -20,9 +20,13 @@ import java.util.HashMap;
 import java.util.IllegalFormatException;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 
 public final class AuthTranslations {
-    private static final Logger LOGGER = LogUtil.getLogger();
+    private static final AuthLogger LOGGER = LogUtil.getLogger(AuthTranslations.class);
+    private static final int MAX_WARNED_MISSING_KEYS = 512;
+    private static final Set<String> WARNED_MISSING_KEYS = ConcurrentHashMap.newKeySet();
 
     private AuthTranslations() {
     }
@@ -136,7 +140,10 @@ public final class AuthTranslations {
             return template;
         }
 
-        LOGGER.warn("Missing auth translation key {} for language {}", key, language);
+        String cacheKey = (normalizedLanguage != null ? normalizedLanguage : String.valueOf(language)) + ":" + key;
+        if (WARNED_MISSING_KEYS.size() < MAX_WARNED_MISSING_KEYS && WARNED_MISSING_KEYS.add(cacheKey)) {
+            LOGGER.warn("Missing auth translation key {} for language {}", key, language);
+        }
         return key;
     }
 

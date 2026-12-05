@@ -4,7 +4,7 @@ import io.github.truscdo.mixauth.LogUtil;
 import io.github.truscdo.mixauth.db.KnownPlayerDao;
 import io.github.truscdo.mixauth.db.OfflineClientAliasDao;
 import io.github.truscdo.mixauth.online.OnlineAuthService;
-import org.slf4j.Logger;
+import io.github.truscdo.mixauth.AuthLogger;
 
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -37,7 +37,7 @@ import java.util.concurrent.TimeUnit;
  * </p>
  */
 final class AuthCache {
-    private static final Logger LOGGER = LogUtil.getLogger();
+    private static final AuthLogger LOGGER = LogUtil.getLogger(AuthCache.class);
 
     /** known_players 的内存行。 */
     public record KnownEntry(UUID playerUuid, String username, OnlineAuthService.LoginMode mode) {

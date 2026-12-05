@@ -1,7 +1,7 @@
 package io.github.truscdo.mixauth.validation;
 
+import io.github.truscdo.mixauth.AuthLogger;
 import io.github.truscdo.mixauth.LogUtil;
-import org.slf4j.Logger;
 
 import java.nio.charset.StandardCharsets;
 import java.util.UUID;
@@ -32,7 +32,7 @@ import java.util.UUID;
  * </ul>
  */
 public final class OfflineModeDetector {
-    private static final Logger LOGGER = LogUtil.getLogger();
+    private static final AuthLogger LOGGER = LogUtil.getLogger(OfflineModeDetector.class);
 
     private static final long PCL_MSB_MASK = 0xFFFF_FFFF_FFFF_F000L;
     private static final long PCL_MSB_EXPECTED = 0x0000_0000_0000_3000L;

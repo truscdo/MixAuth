@@ -3,7 +3,7 @@ package io.github.truscdo.mixauth.db;
 import io.github.truscdo.mixauth.AuthServerConfig;
 import io.github.truscdo.mixauth.LogUtil;
 import org.h2.jdbcx.JdbcConnectionPool;
-import org.slf4j.Logger;
+import io.github.truscdo.mixauth.AuthLogger;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -20,7 +20,7 @@ import java.sql.Statement;
  * 连接来自 H2 内置连接池（{@link JdbcConnectionPool}），避免每次查询新建连接的开销。
  */
 public final class DatabaseSupport {
-    private static final Logger LOGGER = LogUtil.getLogger();
+    private static final AuthLogger LOGGER = LogUtil.getLogger(DatabaseSupport.class);
     private static final Object DATABASE_LOCK = new Object();
     private static final String H2_DRIVER_CLASS = "org.h2.Driver";
     private static final String H2_USERNAME = "sa";
@@ -96,7 +96,7 @@ public final class DatabaseSupport {
         databasePath = null;
         if (pool != null) {
             pool.dispose();
-            LOGGER.info("Auth H2 connection pool disposed");
+            LOGGER.debug("Auth H2 connection pool disposed");
         }
     }
 
@@ -147,7 +147,7 @@ public final class DatabaseSupport {
 
             connectionPool = pool;
             databasePath = configuredDatabasePath;
-            LOGGER.info("Auth H2 database ready at {} (connection pool, max {})", configuredDatabasePath,
+            LOGGER.debug("Auth H2 database ready at {} (connection pool, max {})", configuredDatabasePath,
                     MAX_CONNECTIONS);
         }
     }

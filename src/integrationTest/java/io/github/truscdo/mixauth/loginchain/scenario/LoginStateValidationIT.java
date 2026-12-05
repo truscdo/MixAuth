@@ -83,8 +83,8 @@ public class LoginStateValidationIT extends LoginChainITBase {
             try (McClientDriver.ClientRun victim = McClientDriver.launchYggdrasil("VICTIM-CHECK", victimUser)) {
                 assertTrue(victim.awaitJoin(90),
                         () -> failMsg("victim online login", "Server was successfully joined", victim));
-                assertTrue(victim.awaitServerLog("auth validation continuing online login for " + victimUser, 30),
-                        () -> failMsgServer("auth validation continuing online login for " + victimUser, victim));
+                assertTrue(victim.awaitServerLog("Validation continuing online login for " + victimUser, 30),
+                        () -> failMsgServer("Validation continuing online login for " + victimUser, victim));
             }
         } finally {
             server.rcon("/auth remove " + firstUuid);
@@ -116,8 +116,8 @@ public class LoginStateValidationIT extends LoginChainITBase {
                 }))) {
             assertTrue(r.awaitDisconnectReason("multiplayer.disconnect.invalid_packet", 60),
                     () -> failMsg("unexpected key packet", "multiplayer.disconnect.invalid_packet", r));
-            assertTrue(r.awaitServerLog("auth unexpected key packet from", 30),
-                    () -> failMsgServer("auth unexpected key packet from", r));
+            assertTrue(r.awaitServerLog("Unexpected key packet from", 30),
+                    () -> failMsgServer("Unexpected key packet from", r));
         }
     }
 

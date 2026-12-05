@@ -4,11 +4,12 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.mojang.authlib.GameProfile;
+import io.github.truscdo.mixauth.AuthLogger;
 import io.github.truscdo.mixauth.AuthServerConfig;
 import io.github.truscdo.mixauth.compat.ProfileCompat;
 import io.github.truscdo.mixauth.LogUtil;
+import io.github.truscdo.mixauth.RateLimitedLog;
 import io.github.truscdo.mixauth.localization.AuthLocalizedText;
-import org.slf4j.Logger;
 
 import java.io.IOException;
 import java.net.InetAddress;
@@ -44,7 +45,8 @@ import java.util.function.Function;
  * 合法并发需求很低，小核心数 + 有界队列 + AbortPolicy 已足够；队列满时 fail-fast。
  */
 public final class MojangClient {
-    private static final Logger LOGGER = LogUtil.getLogger();
+    private static final AuthLogger LOGGER = LogUtil.getLogger(MojangClient.class);
+    private static final RateLimitedLog EXECUTOR_SATURATED_LOG = LogUtil.rateLimited();
 
     private static final String EXPECTED_PROFILE_LOOKUP_PATH_SUFFIX = "/minecraft/profile/lookup/name/";
     private static final String EXPECTED_HAS_JOINED_PATH_SUFFIX = "/session/minecraft/hasJoined";
@@ -127,7 +129,7 @@ public final class MojangClient {
                     () -> doRequestHasJoined(username, serverHash, clientAddress),
                     HTTP_EXECUTOR);
         } catch (RejectedExecutionException rejectedExecutionException) {
-            LOGGER.warn("Mojang HTTP executor saturated; rejecting hasJoined for {}", username);
+            EXECUTOR_SATURATED_LOG.warn(LOGGER, "Mojang HTTP executor saturated; rejecting hasJoined for {}", username);
             return CompletableFuture.failedFuture(rejectedExecutionException);
         }
     }
@@ -166,7 +168,7 @@ public final class MojangClient {
                     () -> syncLookupProfileByName(httpClient, profileLookupBaseUrl, requestTimeout, username),
                     executor);
         } catch (RejectedExecutionException rejectedExecutionException) {
-            LOGGER.warn("Mojang HTTP executor saturated; rejecting profile lookup for {}", username);
+            EXECUTOR_SATURATED_LOG.warn(LOGGER, "Mojang HTTP executor saturated; rejecting profile lookup for {}", username);
             return CompletableFuture.failedFuture(rejectedExecutionException);
         }
     }
@@ -184,11 +186,11 @@ public final class MojangClient {
             case ProfileLookupHttpOutcome.Success(GameProfile profile) -> new ProfileLookupResult.Found(profile);
             case ProfileLookupHttpOutcome.ValidNotFound ignored -> new ProfileLookupResult.NotFound(username);
             case ProfileLookupHttpOutcome.BadRequest ignored -> {
-                LOGGER.warn("Mojang profile lookup returned HTTP 400 for {}; treating as not found", username);
+                LOGGER.debug("Mojang profile lookup returned HTTP 400 for {}; treating as not found", username);
                 yield new ProfileLookupResult.NotFound(username);
             }
             case ProfileLookupHttpOutcome.RateLimited ignored -> {
-                LOGGER.warn("Mojang profile lookup rate limited for {} (HTTP 429)", username);
+                LOGGER.debug("Mojang profile lookup rate limited for {} (HTTP 429)", username);
                 yield new ProfileLookupResult.RateLimited(username);
             }
             case ProfileLookupHttpOutcome.MalformedData ignored -> new ProfileLookupResult.Unavailable(
@@ -196,7 +198,7 @@ public final class MojangClient {
             case ProfileLookupHttpOutcome.InvalidNotFound ignored -> unavailableLookupResult();
             case ProfileLookupHttpOutcome.ServerError ignored -> unavailableLookupResult();
             case ProfileLookupHttpOutcome.UnexpectedStatus(int statusCode) -> {
-                LOGGER.warn("Mojang profile lookup returned unexpected status {} for {}", statusCode, username);
+                LOGGER.debug("Mojang profile lookup returned unexpected status {} for {}", statusCode, username);
                 yield unavailableLookupResult();
             }
             case ProfileLookupHttpOutcome.Interrupted ignored -> unavailableLookupResult();
@@ -268,7 +270,7 @@ public final class MojangClient {
             if (rateLimiter != null) {
                 rateLimiter.releaseProbeOnDispatchFailure(permit);
             }
-            LOGGER.warn("Mojang HTTP executor saturated; rejecting pre-login check for {}", username);
+            EXECUTOR_SATURATED_LOG.warn(LOGGER, "Mojang HTTP executor saturated; rejecting pre-login check for {}", username);
             return CompletableFuture.failedFuture(rejectedExecutionException);
         } catch (RuntimeException | Error dispatchFailure) {
             if (rateLimiter != null) {
@@ -593,10 +595,10 @@ public final class MojangClient {
             return new ProfileLookupHttpOutcome.Success(profile);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-            LOGGER.error("Interrupted while looking up Mojang profile for {}", username, e);
+            logTransientHttpFailure("Interrupted while looking up Mojang profile for " + username, e);
             return new ProfileLookupHttpOutcome.Interrupted();
         } catch (IOException e) {
-            LOGGER.error("I/O failure while looking up Mojang profile for {}", username, e);
+            logTransientHttpFailure("I/O failure while looking up Mojang profile for " + username, e);
             return new ProfileLookupHttpOutcome.IoFailure();
         } catch (RuntimeException e) {
             LOGGER.error("Unexpected error while looking up Mojang profile for {}", username, e);
@@ -772,7 +774,7 @@ public final class MojangClient {
             }
 
             if (success && profile == null) {
-                LOGGER.error("Session server returned malformed profile data for {}", username);
+                LOGGER.warn("Session server returned malformed profile data for {}", username);
                 return new HasJoinedResult(username, statusCode, body, false,
                         AuthLocalizedText.of("auth.validation.reason.mojang_data_error"), null);
             }
@@ -812,12 +814,17 @@ public final class MojangClient {
             return successHandler.apply(response);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-            LOGGER.error("Interrupted while {}", errorContext, e);
+            logTransientHttpFailure("Interrupted while " + errorContext, e);
             return errorHandler.apply(HttpErrorType.INTERRUPTED);
         } catch (IOException e) {
-            LOGGER.error("I/O failure while {}", errorContext, e);
+            logTransientHttpFailure("I/O failure while " + errorContext, e);
             return errorHandler.apply(HttpErrorType.IO_FAILURE);
         }
+    }
+
+    private static void logTransientHttpFailure(String contextMessage, Exception exception) {
+        LOGGER.warn("{}: {}", contextMessage, LogUtil.summarizeThrowable(exception));
+        LOGGER.debug("{} (stack trace)", contextMessage, exception);
     }
 
     private static String encode(String value) {

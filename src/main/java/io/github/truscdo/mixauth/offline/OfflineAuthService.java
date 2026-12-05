@@ -1,6 +1,7 @@
 package io.github.truscdo.mixauth.offline;
 
 import com.mojang.authlib.GameProfile;
+import io.github.truscdo.mixauth.AuthLogger;
 import io.github.truscdo.mixauth.AuthServerConfig;
 import io.github.truscdo.mixauth.KnownPlayerService;
 import io.github.truscdo.mixauth.LogUtil;
@@ -9,7 +10,6 @@ import io.github.truscdo.mixauth.cache.AuthStore;
 import io.github.truscdo.mixauth.compat.ProfileCompat;
 import io.github.truscdo.mixauth.localization.AuthTranslations;
 import io.github.truscdo.mixauth.online.OnlineAuthService;
-import org.slf4j.Logger;
 
 import java.time.Instant;
 import java.util.Set;
@@ -24,7 +24,7 @@ import java.util.concurrent.CompletableFuture;
  * </p>
  */
 public final class OfflineAuthService {
-    private static final Logger LOGGER = LogUtil.getLogger();
+    private static final AuthLogger LOGGER = LogUtil.getLogger(OfflineAuthService.class);
 
     private OfflineAuthService() {
     }
@@ -163,7 +163,7 @@ public final class OfflineAuthService {
         }
 
         if (hasSharedRecentOfflineTrustedIp(ipAddress, validAfter)) {
-            LOGGER.info(
+            LOGGER.debug(
                     "Skipped offline passwordless login for {} because IP {} matched multiple UUIDs within {}",
                     playerUuid,
                     ipAddress,

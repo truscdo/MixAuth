@@ -1,5 +1,6 @@
 package io.github.truscdo.mixauth.command;
 
+import io.github.truscdo.mixauth.AuthLogger;
 import io.github.truscdo.mixauth.AuthServerConfig;
 import io.github.truscdo.mixauth.LogUtil;
 import io.github.truscdo.mixauth.PasswordHasher;
@@ -9,7 +10,6 @@ import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
-import org.slf4j.Logger;
 
 import java.net.InetSocketAddress;
 import java.net.SocketAddress;
@@ -19,7 +19,7 @@ import java.util.concurrent.RejectedExecutionException;
  * 各命令执行器共享的辅助方法。
  */
 public final class CommandSupport {
-    private static final Logger LOGGER = LogUtil.getLogger();
+    private static final AuthLogger LOGGER = LogUtil.getLogger(CommandSupport.class);
 
     private CommandSupport() {
     }

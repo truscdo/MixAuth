@@ -3,6 +3,7 @@ package io.github.truscdo.mixauth.command;
 import com.mojang.brigadier.Command;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
+import io.github.truscdo.mixauth.LogUtil;
 import io.github.truscdo.mixauth.compat.ProfileCompat;
 import io.github.truscdo.mixauth.offline.OfflineAuthService;
 import io.github.truscdo.mixauth.offline.OfflineAuthSessionService;
@@ -87,6 +88,7 @@ public final class RegisterCommand {
             if (pendingOfflineAuth != null) {
                 OfflineAuthService.recordTrustedOfflineLogin(playerUuid, CommandSupport.resolveRemoteIp(player));
                 OfflineAuthSessionService.completeAuthentication(player, "auth.message.register_success_auto_login");
+                LogUtil.auditLogin(ProfileCompat.name(player.getGameProfile()), "mode=OFFLINE, method=register");
             } else {
                 source.sendSuccess(
                         () -> AuthTranslations.componentForSource(source, "auth.command.password_create.success"),

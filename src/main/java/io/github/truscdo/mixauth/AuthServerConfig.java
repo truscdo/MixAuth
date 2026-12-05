@@ -94,6 +94,18 @@ public final class AuthServerConfig {
         return VALUES.fallbackOnRateLimit.get();
     }
 
+    public static AuthLogLevel logLevel() {
+        return VALUES.logLevel.get();
+    }
+
+    public static boolean debugToInfo() {
+        return VALUES.debugToInfo.get();
+    }
+
+    public static boolean auditLogin() {
+        return VALUES.auditLogin.get();
+    }
+
     public static int rateLimitCooldownSeconds() {
         return VALUES.rateLimitCooldownSeconds.get();
     }
@@ -126,6 +138,9 @@ public final class AuthServerConfig {
         final ModConfigSpec.IntValue rateLimitCooldownSeconds;
         final ModConfigSpec.ConfigValue<String> defaultLanguage;
         final ModConfigSpec.BooleanValue autoDetectPlayerLanguage;
+        final ModConfigSpec.EnumValue<AuthLogLevel> logLevel;
+        final ModConfigSpec.BooleanValue debugToInfo;
+        final ModConfigSpec.BooleanValue auditLogin;
 
         private ServerValues(ModConfigSpec.Builder builder) {
             builder.push("database");
@@ -222,6 +237,24 @@ public final class AuthServerConfig {
             autoDetectPlayerLanguage = builder
                     .comment("Whether to use the player's reported client language when it matches a supported locale.")
                     .define("auto_detect_player_language", true);
+
+            builder.pop();
+            builder.push("logging");
+
+            logLevel = builder
+                    .comment(
+                            "MixAuth logging threshold. Lower-priority log calls below this threshold are suppressed.",
+                            "OFF disables all MixAuth log output; DEBUG enables diagnostic logs (can also be overridden via -Dmixauth.log_level).")
+                    .defineEnum("level", AuthLogLevel.INFO);
+            debugToInfo = builder
+                    .comment(
+                            "When true and logging.level is DEBUG, MixAuth debug logs are emitted via INFO with a [DEBUG] prefix",
+                            "so administrators can inspect diagnostics in console and latest.log without editing log4j2.xml.")
+                    .define("debug_to_info", false);
+            auditLogin = builder
+                    .comment(
+                            "When true, emits a single concise INFO summary line when a player completes authentication.")
+                    .define("audit_login", true);
 
             builder.pop();
         }

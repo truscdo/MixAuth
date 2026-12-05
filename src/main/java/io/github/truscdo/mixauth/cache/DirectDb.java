@@ -6,7 +6,8 @@ import io.github.truscdo.mixauth.db.OfflineClientAliasDao;
 import io.github.truscdo.mixauth.db.OfflineLoginBlockDao;
 import io.github.truscdo.mixauth.db.OfflineTrustedLoginDao;
 import io.github.truscdo.mixauth.db.OfflineUserDao;
-import org.slf4j.Logger;
+import io.github.truscdo.mixauth.AuthLogger;
+import io.github.truscdo.mixauth.RateLimitedLog;
 
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.Callable;
@@ -37,7 +38,10 @@ import java.util.Set;
  * </p>
  */
 final class DirectDb {
-    private static final Logger LOGGER = LogUtil.getLogger();
+    private static final AuthLogger LOGGER = LogUtil.getLogger(DirectDb.class);
+    private static final RateLimitedLog QUEUE_FULL_DIRECT_LOG = LogUtil.rateLimited();
+    private static final RateLimitedLog WRITE_BEHIND_FAILURE_LOG = LogUtil.rateLimited();
+    private static final RateLimitedLog QUEUE_FULL_WRITE_BEHIND_LOG = LogUtil.rateLimited();
     private static final int QUEUE_CAPACITY = 16384;
 
     private static volatile ExecutorService worker;
@@ -89,7 +93,7 @@ final class DirectDb {
                 }
             }, worker());
         } catch (RejectedExecutionException rejectedExecutionException) {
-            LOGGER.warn("Auth DB worker queue full, rejected direct task: {}", rejectedExecutionException.toString());
+            QUEUE_FULL_DIRECT_LOG.warn(LOGGER, "Auth DB worker queue full, rejected direct task: {}", rejectedExecutionException.toString());
             return CompletableFuture.failedFuture(rejectedExecutionException);
         }
     }
@@ -101,11 +105,11 @@ final class DirectDb {
                 try {
                     task.run();
                 } catch (RuntimeException runtimeException) {
-                    LOGGER.warn("Auth DB write-behind task failed", runtimeException);
+                    WRITE_BEHIND_FAILURE_LOG.warn(LOGGER, "Auth DB write-behind task failed", runtimeException);
                 }
             });
         } catch (RejectedExecutionException rejectedExecutionException) {
-            LOGGER.warn("Auth DB worker queue full, dropped write-behind task (recoverable): {}",
+            QUEUE_FULL_WRITE_BEHIND_LOG.warn(LOGGER, "Auth DB worker queue full, dropped write-behind task (recoverable): {}",
                     rejectedExecutionException.toString());
         }
     }

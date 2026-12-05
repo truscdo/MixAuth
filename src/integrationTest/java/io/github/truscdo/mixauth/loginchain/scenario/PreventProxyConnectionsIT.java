@@ -39,8 +39,8 @@ public class PreventProxyConnectionsIT extends LoginChainITBase {
             try (McClientDriver.ClientRun r = McClientDriver.launchYggdrasil("PROXY-IP", username)) {
                 assertTrue(r.awaitJoin(90),
                         () -> failMsg("prevent-proxy-connections client", "Server was successfully joined", r));
-                assertTrue(r.awaitServerLog("auth validation continuing online login for " + username, 30),
-                        () -> failMsgServer("auth validation continuing online login for " + username, r));
+                assertTrue(r.awaitServerLog("Validation continuing online login for " + username, 30),
+                        () -> failMsgServer("Validation continuing online login for " + username, r));
             }
 
             assertTrue(LogMatcher.waitForPatternFrom(

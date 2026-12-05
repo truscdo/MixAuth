@@ -114,6 +114,11 @@ rate_limit_cooldown_seconds = 30
 [localization]
 default_language = "en_us"
 auto_detect_player_language = true
+
+[logging]
+level = "INFO"
+debug_to_info = false
+audit_login = true
 ```
 
 ### Key Configuration Options
@@ -139,6 +144,9 @@ auto_detect_player_language = true
 | `online_validation.rate_limit_cooldown_seconds` | Base cooldown in seconds after pre-login profile lookup HTTP 429 when `fallback_on_rate_limit` is enabled and `Retry-After` is absent (default `30`, range `0`–`600`). Consecutive 429s back off exponentially up to `max(base, 300)`s; `0` disables cooldown caching. |
 | `localization.default_language` | Default prompt language. Supported values: `zh_cn`, `en_us`, `es_es`, `pt_br`, `ru_ru`. |
 | `localization.auto_detect_player_language` | Whether to display prompts in the player's client language after login, if that language is supported. |
+| `logging.level` | MixAuth module-level logging threshold (`OFF` / `ERROR` / `WARN` / `INFO` / `DEBUG`, default `INFO`). Log calls below the threshold are suppressed; under the default `INFO`, only the startup summary and anomaly warnings are emitted, and the regular login flow stays silent. Can be overridden with the JVM property `-Dmixauth.log_level=<LEVEL>`. |
+| `logging.debug_to_info` | When `logging.level = "DEBUG"`, whether to prefix `DEBUG` diagnostic logs with `[DEBUG]` and emit them at the underlying `INFO` level (default `false`), so administrators can troubleshoot directly in the console and `latest.log` without editing `log4j2.xml`. |
+| `logging.audit_login` | Whether to emit a single concise `INFO` audit log when a player finally completes authentication and enters the game (default `true`), recording the username and authentication method (`ONLINE`, or `OFFLINE` with `password` / `trusted` / `register`). |
 
 Additional notes:
 

@@ -114,6 +114,11 @@ rate_limit_cooldown_seconds = 30
 [localization]
 default_language = "en_us"
 auto_detect_player_language = true
+
+[logging]
+level = "INFO"
+debug_to_info = false
+audit_login = true
 ```
 
 ### Основные параметры конфигурации
@@ -139,6 +144,9 @@ auto_detect_player_language = true
 | `online_validation.rate_limit_cooldown_seconds` | Базовая длительность охлаждения (cooldown) в секундах после HTTP 429 при включённом `fallback_on_rate_limit` и отсутствии заголовка `Retry-After` (по умолчанию `30`, диапазон `0`–`600`). Последовательные ответы 429 увеличивают задержку экспоненциально до `max(base, 300)` сек; `0` отключает кэширование охлаждения. |
 | `localization.default_language` | Язык подсказок по умолчанию. Поддерживаемые значения: `zh_cn`, `en_us`, `es_es`, `pt_br`, `ru_ru`. |
 | `localization.auto_detect_player_language` | Показывать ли подсказки на языке клиента игрока после входа, если этот язык поддерживается. |
+| `logging.level` | Порог логирования на уровне модуля MixAuth (`OFF` / `ERROR` / `WARN` / `INFO` / `DEBUG`, по умолчанию `INFO`). Вызовы логов ниже порога подавляются; при значении по умолчанию `INFO` выводятся только сводка при запуске и предупреждения об аномалиях, а обычный процесс входа остаётся без вывода. Можно переопределить системным свойством JVM `-Dmixauth.log_level=<LEVEL>`. |
+| `logging.debug_to_info` | Когда `logging.level = "DEBUG"`, определяет, добавлять ли к диагностическим логам `DEBUG` префикс `[DEBUG]` и выводить их на базовом уровне `INFO` (по умолчанию `false`), чтобы администраторы могли диагностировать проблемы прямо в консоли и `latest.log`, не изменяя `log4j2.xml`. |
+| `logging.audit_login` | Определяет, выводить ли одну краткую запись аудита уровня `INFO`, когда игрок успешно завершает аутентификацию и входит в игру (по умолчанию `true`): имя игрока и способ аутентификации (`ONLINE` или `OFFLINE` с `password` / `trusted` / `register`). |
 
 Дополнительные примечания:
 

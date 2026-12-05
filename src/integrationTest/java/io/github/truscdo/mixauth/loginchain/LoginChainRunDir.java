@@ -109,6 +109,16 @@ public final class LoginChainRunDir {
                 "(?m)^([ \\t]*)rate_limit_cooldown_seconds\\s*=\\s*\\d+",
                 "$1rate_limit_cooldown_seconds = " + rateLimitCooldownSeconds,
                 "rate_limit_cooldown_seconds");
+        content = replaceRequiredTomlSetting(
+                content,
+                "(?m)^([ \\t]*)level\\s*=\\s*\"[^\"]+\"",
+                "$1level = \"DEBUG\"",
+                "logging.level");
+        content = replaceRequiredTomlSetting(
+                content,
+                "(?m)^([ \\t]*)debug_to_info\\s*=\\s*(?:true|false)",
+                "$1debug_to_info = true",
+                "logging.debug_to_info");
         Files.writeString(toml, content, StandardCharsets.UTF_8);
 
         Files.deleteIfExists(serverLog());

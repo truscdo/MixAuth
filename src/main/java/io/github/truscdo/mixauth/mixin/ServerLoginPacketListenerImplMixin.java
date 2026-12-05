@@ -1,6 +1,7 @@
 package io.github.truscdo.mixauth.mixin;
 
 import com.mojang.authlib.GameProfile;
+import io.github.truscdo.mixauth.AuthLogger;
 import io.github.truscdo.mixauth.AuthServerConfig;
 import io.github.truscdo.mixauth.KnownPlayerService;
 import io.github.truscdo.mixauth.LogUtil;
@@ -29,7 +30,6 @@ import net.minecraft.network.protocol.login.ServerboundKeyPacket;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.network.ServerLoginPacketListenerImpl;
 import net.minecraft.util.CryptException;
-import org.slf4j.Logger;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
@@ -40,13 +40,14 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 import java.util.UUID;
+import java.util.concurrent.CompletionException;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 @Mixin(ServerLoginPacketListenerImpl.class)
 abstract class ServerLoginPacketListenerImplMixin {
     @Unique
-    private static final Logger AUTH_LOGGER = LogUtil.getLogger();
+    private static final AuthLogger AUTH_LOGGER = LogUtil.getLogger("login");
     @Unique
     private volatile boolean auth$disconnected;
     @Unique
@@ -123,7 +124,7 @@ abstract class ServerLoginPacketListenerImplMixin {
         var knownPlayer = KnownPlayerService.findKnownPlayer(identity.requestedProfileId());
         if (knownPlayer != null) {
             OnlineAuthService.LoginMode knownMode = OnlineAuthService.LoginMode.valueOf(knownPlayer.loginMode());
-            AUTH_LOGGER.info("Known player {} routed by client UUID login mode: {}", identity.username(), knownMode);
+            AUTH_LOGGER.debug("Known player {} routed by client UUID login mode: {}", identity.username(), knownMode);
             if (knownMode == OnlineAuthService.LoginMode.ONLINE) {
                 // ONLINE 优先级最高；后续握手/hasJoined 失败时只拒绝，不降级。
                 auth$beginOnlineHandshake(identity, packet);
@@ -139,7 +140,7 @@ abstract class ServerLoginPacketListenerImplMixin {
         OfflineClientAliasDao.OfflineClientAliasEntry alias = KnownPlayerService.findOfflineClientAlias(
                 identity.canonicalOfflineUuid(), identity.requestedProfileId());
         if (alias != null && identity.username().equalsIgnoreCase(alias.username())) {
-            AUTH_LOGGER.info("Offline player {} routed by client UUID alias", identity.username());
+            AUTH_LOGGER.debug("Offline player {} routed by client UUID alias", identity.username());
             auth$enterOfflineGate(identity);
             return;
         }
@@ -148,7 +149,7 @@ abstract class ServerLoginPacketListenerImplMixin {
         OfflineModeDetector.CheckResult detection = OfflineModeDetector.check(
                 identity.username(), identity.requestedProfileId());
         if (detection.isConfirmed()) {
-            AUTH_LOGGER.info("Offline UUID confirmed locally for {} ({}), skipping Mojang pre-check",
+            AUTH_LOGGER.debug("Offline UUID confirmed locally for {} ({}), skipping Mojang pre-check",
                     identity.username(), detection.type());
             auth$enterOfflineGate(identity);
             return;
@@ -163,8 +164,14 @@ abstract class ServerLoginPacketListenerImplMixin {
                     }
 
                     if (throwable != null) {
-                        AUTH_LOGGER.warn("auth precheck rejected for {}: {}",
-                                identity.username(), throwable.toString());
+                        Throwable cause = auth$unwrapCompletion(throwable);
+                        if (cause instanceof RejectedExecutionException) {
+                            AUTH_LOGGER.debug("Precheck rejected by saturated executor for {}", identity.username());
+                        } else {
+                            AUTH_LOGGER.warn("Precheck failed for {}: {}",
+                                    identity.username(), LogUtil.summarizeThrowable(cause));
+                            AUTH_LOGGER.debug("Precheck failure detail for {}", identity.username(), cause);
+                        }
                         auth$disconnectBeforeHandshake(
                                 AuthLocalizedText.of("auth.validation.reason.mojang_api_unavailable"));
                         return;
@@ -173,17 +180,18 @@ abstract class ServerLoginPacketListenerImplMixin {
                     switch (result) {
                         case PreLoginCheckResult.Online r -> auth$beginOnlineHandshake(identity, packet);
                         case PreLoginCheckResult.RateLimitedFallback r -> {
-                            AUTH_LOGGER.info(
+                            AUTH_LOGGER.debug(
                                     "Mojang profile lookup rate limited; routing {} to online handshake via offline-UUID classification fallback",
                                     identity.username());
                             auth$beginOnlineHandshake(identity, packet);
                         }
                         case PreLoginCheckResult.Offline r -> {
-                            AUTH_LOGGER.info("auth precheck routing {} to offline login", identity.username());
+                            AUTH_LOGGER.debug("Precheck routing {} to offline login", identity.username());
                             auth$enterOfflineGate(identity);
                         }
                         case PreLoginCheckResult.Disconnect r -> {
-                            AUTH_LOGGER.warn("auth precheck disconnect for {}: {}", identity.username(), r.reason());
+                            AUTH_LOGGER.debug("Precheck disconnect for {}: {}",
+                                    identity.username(), auth$failureText(r.reason()));
                             auth$disconnectBeforeHandshake(r.reason());
                         }
                     }
@@ -214,12 +222,12 @@ abstract class ServerLoginPacketListenerImplMixin {
         try {
             ValidationResult validationResult = OnlineHandshakeValidationService.handleKey(this.connection, packet);
             if (validationResult.status() == ValidationResult.Status.MISSING_PENDING) {
-                AUTH_LOGGER.warn("auth unexpected key packet from {}, no pending handshake", this.requestedUsername);
+                AUTH_LOGGER.warn("Unexpected key packet from {}, no pending handshake", this.requestedUsername);
                 this.disconnect(Component.translatable("multiplayer.disconnect.invalid_packet"));
                 return;
             }
             if (!validationResult.ready()) {
-                AUTH_LOGGER.warn("auth key validation failed for {}: {}",
+                AUTH_LOGGER.warn("Key validation failed for {}: {}",
                         validationResult.username(), auth$failureText(validationResult.failureReason()));
                 this.disconnect(AuthTranslations.componentForConfiguredLanguage(
                         "auth.validation.failed_with_reason",
@@ -286,22 +294,32 @@ abstract class ServerLoginPacketListenerImplMixin {
         OnlineHandshakeValidationService.clear(this.connection);
 
         if (auth$isConnectionClosed()) {
-            AUTH_LOGGER.debug("auth finishValidation skipped — client already disconnected");
+            AUTH_LOGGER.debug("finishValidation skipped — client already disconnected");
             return;
         }
 
         if (throwable != null) {
-            AUTH_LOGGER.error("Online authentication request completed exceptionally", throwable);
+            Throwable cause = auth$unwrapCompletion(throwable);
+            if (cause instanceof RejectedExecutionException) {
+                AUTH_LOGGER.debug("Online validation rejected by saturated executor for {}",
+                        validationResult.username());
+            } else {
+                AUTH_LOGGER.warn("Online validation request failed for {}: {}",
+                        validationResult.username(), LogUtil.summarizeThrowable(cause));
+                AUTH_LOGGER.debug("Online validation failure detail for {}", validationResult.username(), cause);
+            }
             auth$disconnectAfterOnlineValidationFailure(
                     validationResult.username(),
-                    AuthLocalizedText.of("auth.validation.reason.mojang_api_unavailable"));
+                    AuthLocalizedText.of("auth.validation.reason.mojang_api_unavailable"),
+                    true);
             return;
         }
 
         if (result == null) {
             auth$disconnectAfterOnlineValidationFailure(
                     validationResult.username(),
-                    AuthLocalizedText.of("auth.validation.reason.mojang_api_unavailable"));
+                    AuthLocalizedText.of("auth.validation.reason.mojang_api_unavailable"),
+                    false);
             return;
         }
 
@@ -310,11 +328,12 @@ abstract class ServerLoginPacketListenerImplMixin {
             if (profile == null) {
                 auth$disconnectAfterOnlineValidationFailure(
                         result.username(),
-                        AuthLocalizedText.of("auth.validation.reason.mojang_data_error"));
+                        AuthLocalizedText.of("auth.validation.reason.mojang_data_error"),
+                        false);
                 return;
             }
 
-            AUTH_LOGGER.info("auth validation continuing online login for {}", ProfileCompat.name(profile));
+            AUTH_LOGGER.debug("Validation continuing online login for {}", ProfileCompat.name(profile));
             if (!auth$completeLoginHandoff(
                     OnlineAuthService.LoginMode.ONLINE,
                     validationResult.profileId(),
@@ -325,13 +344,13 @@ abstract class ServerLoginPacketListenerImplMixin {
             return;
         }
 
-        auth$disconnectAfterOnlineValidationFailure(result.username(), result.failureReason());
+        auth$disconnectAfterOnlineValidationFailure(result.username(), result.failureReason(), true);
     }
 
     @Unique
     private void auth$enterOfflineGate(LoginRequestIdentity identity) {
         if (auth$isConnectionClosed()) {
-            AUTH_LOGGER.debug("auth OfflineGate skipped — client already disconnected");
+            AUTH_LOGGER.debug("OfflineGate skipped — client already disconnected");
             return;
         }
 
@@ -339,14 +358,14 @@ abstract class ServerLoginPacketListenerImplMixin {
         UUID canonicalOfflineUuid = identity.canonicalOfflineUuid();
         long remainingBlockedMillis = OfflineAuthService.getOfflineLoginBlockRemainingMillis(canonicalOfflineUuid);
         if (remainingBlockedMillis > 0L) {
-            AUTH_LOGGER.info("OfflineGate rejected temporarily blocked player {}", identity.username());
+            AUTH_LOGGER.debug("OfflineGate rejected temporarily blocked player {}", identity.username());
             this.disconnect(AuthTranslations.componentForConfiguredLanguage(
                     "auth.error.offline_temporarily_blocked",
                     OfflineAuthService.formatDuration(AuthServerConfig.defaultLanguage(), remainingBlockedMillis)));
             return;
         }
 
-        AUTH_LOGGER.info("auth OfflineGate accepted {}", identity.username());
+        AUTH_LOGGER.debug("OfflineGate accepted {}", identity.username());
         if (!auth$completeLoginHandoff(
                 OnlineAuthService.LoginMode.OFFLINE,
                 identity.requestedProfileId(),
@@ -387,12 +406,29 @@ abstract class ServerLoginPacketListenerImplMixin {
     }
 
     @Unique
-    private void auth$disconnectAfterOnlineValidationFailure(String username, AuthLocalizedText failureReason) {
+    private void auth$disconnectAfterOnlineValidationFailure(
+            String username,
+            AuthLocalizedText failureReason,
+            boolean underlyingAlreadyLogged) {
         String suffix = auth$failureText(failureReason);
-        AUTH_LOGGER.warn(
-                "auth validation failed after online handshake for {}. Disconnecting client instead of offline fallback: {}",
-                username, suffix);
+        if (underlyingAlreadyLogged) {
+            AUTH_LOGGER.debug(
+                    "Validation failed after online handshake for {}; disconnecting without offline fallback: {}",
+                    username, suffix);
+        } else {
+            AUTH_LOGGER.warn(
+                    "Validation failed after online handshake for {}; disconnecting without offline fallback: {}",
+                    username, suffix);
+        }
         auth$disconnectBeforeHandshake(suffix);
+    }
+
+    @Unique
+    private static Throwable auth$unwrapCompletion(Throwable throwable) {
+        if (throwable instanceof CompletionException && throwable.getCause() != null) {
+            return throwable.getCause();
+        }
+        return throwable;
     }
 
     @Unique

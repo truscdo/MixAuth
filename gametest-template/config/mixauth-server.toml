@@ -71,3 +71,14 @@ rate_limit_cooldown_seconds = 30
 default_language = "en_us"
 #Whether to use the player's reported client language when it matches a supported locale.
 auto_detect_player_language = true
+
+[logging]
+#MixAuth logging threshold. Lower-priority log calls below this threshold are suppressed.
+#OFF disables all MixAuth log output; DEBUG enables diagnostic logs (can also be overridden via -Dmixauth.log_level).
+#Allowed Values: OFF, ERROR, WARN, INFO, DEBUG
+level = "INFO"
+#When true and logging.level is DEBUG, MixAuth debug logs are emitted via INFO with a [DEBUG] prefix
+#so administrators can inspect diagnostics in console and latest.log without editing log4j2.xml.
+debug_to_info = false
+#When true, emits a single concise INFO summary line when a player completes authentication.
+audit_login = true

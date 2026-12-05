@@ -137,10 +137,10 @@ public class RateLimitFallbackIT extends LoginChainITBase {
                                 "Mojang profile lookup rate-limit probe succeeded for " + username, 30),
                         () -> failMsgServer(
                                 "Mojang profile lookup rate-limit probe succeeded for " + username, r));
-                assertTrue(r.awaitServerLog("auth precheck routing " + username, 30),
-                        () -> failMsgServer("auth precheck routing " + username, r));
-                assertTrue(r.awaitServerLog("auth OfflineGate accepted " + username, 30),
-                        () -> failMsgServer("auth OfflineGate accepted " + username, r));
+                assertTrue(r.awaitServerLog("Precheck routing " + username, 30),
+                        () -> failMsgServer("Precheck routing " + username, r));
+                assertTrue(r.awaitServerLog("OfflineGate accepted " + username, 30),
+                        () -> failMsgServer("OfflineGate accepted " + username, r));
                 assertTrue(r.awaitNewChat("You are not registered. Use /register", 30),
                         () -> failMsg("recovered register prompt", "You are not registered. Use /register", r));
                 r.sendCommand("register " + PASSWORD + " " + PASSWORD);
@@ -173,8 +173,8 @@ public class RateLimitFallbackIT extends LoginChainITBase {
                         () -> failMsgServer(
                                 "routing " + username + " to online handshake via offline-UUID classification fallback",
                                 r));
-                assertTrue(r.awaitServerLog("auth validation continuing online login for " + username, 30),
-                        () -> failMsgServer("auth validation continuing online login for " + username, r));
+                assertTrue(r.awaitServerLog("Validation continuing online login for " + username, 30),
+                        () -> failMsgServer("Validation continuing online login for " + username, r));
             }
         } finally {
             server.rcon("/auth remove " + yggdrasilUuid);

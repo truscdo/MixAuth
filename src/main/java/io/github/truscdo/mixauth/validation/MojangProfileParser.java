@@ -6,9 +6,9 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.mojang.authlib.GameProfile;
 import com.mojang.authlib.properties.Property;
+import io.github.truscdo.mixauth.AuthLogger;
 import io.github.truscdo.mixauth.LogUtil;
 import io.github.truscdo.mixauth.compat.ProfileCompat;
-import org.slf4j.Logger;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -21,7 +21,7 @@ import java.util.UUID;
  * 纯函数、无状态，与握手/网络逻辑解耦，便于独立测试。
  */
 public final class MojangProfileParser {
-    private static final Logger LOGGER = LogUtil.getLogger();
+    private static final AuthLogger LOGGER = LogUtil.getLogger(MojangProfileParser.class);
 
     private MojangProfileParser() {
     }
@@ -63,7 +63,7 @@ public final class MojangProfileParser {
             // 3 参构造（见 ProfileCompat.createProfile）。
             return ProfileCompat.createProfile(uuid, profileName, parsedProperties);
         } catch (RuntimeException runtimeException) {
-            LOGGER.error("Failed to parse authenticated profile for {}", fallbackUsername, runtimeException);
+            LOGGER.debug("Failed to parse authenticated profile for {}", fallbackUsername, runtimeException);
             return null;
         }
     }

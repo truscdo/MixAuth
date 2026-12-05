@@ -56,8 +56,8 @@ public class OfflineChainIT extends LoginChainITBase {
             assertTrue(r.awaitJoin(90), () -> failMsg("离线链① 入服", "Server was successfully joined", r));
             assertTrue(r.awaitNewChat("You are not registered. Use /register", 30),
                     () -> failMsg("离线链① 客户端", "You are not registered. Use /register", r));
-            assertTrue(r.awaitServerLog("auth precheck routing", 30),
-                    () -> failMsgServer("auth precheck routing", r));
+            assertTrue(r.awaitServerLog("Precheck routing", 30),
+                    () -> failMsgServer("Precheck routing", r));
             r.sendCommand("register " + PASSWORD + " " + PASSWORD);
             assertTrue(r.awaitNewChat("Registration successful. Logged in automatically.", 30),
                     () -> failMsg("离线链① 客户端", "Registration successful. Logged in automatically.", r));
@@ -73,8 +73,8 @@ public class OfflineChainIT extends LoginChainITBase {
             assertTrue(r.awaitJoin(90), () -> failMsg("离线链② 入服", "Server was successfully joined", r));
             assertTrue(r.awaitNewChat("This account is registered. Use /login", 30),
                     () -> failMsg("离线链② 客户端", "This account is registered. Use /login", r));
-            assertTrue(r.awaitServerLog("auth precheck routing " + USER, 30),
-                    () -> failMsgServer("auth precheck routing " + USER, r));
+            assertTrue(r.awaitServerLog("Precheck routing " + USER, 30),
+                    () -> failMsgServer("Precheck routing " + USER, r));
             r.sendCommand("login " + PASSWORD);
             assertTrue(r.awaitNewChat("Login successful.", 30),
                     () -> failMsg("离线链② 客户端", "Login successful.", r));

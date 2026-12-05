@@ -36,15 +36,15 @@ public class OnlinePrefetchIT extends LoginChainITBase {
             try (McClientDriver.ClientRun first = McClientDriver.launchOffline("R-CANONICAL-1", username, firstUuid)) {
                 assertTrue(first.awaitJoin(90),
                         () -> failMsg("first canonical collision login", "Server was successfully joined", first));
-                assertTrue(first.awaitServerLog("auth precheck routing " + username, 30),
-                        () -> failMsgServer("auth precheck routing " + username, first));
+                assertTrue(first.awaitServerLog("Precheck routing " + username, 30),
+                        () -> failMsgServer("Precheck routing " + username, first));
             }
 
             try (McClientDriver.ClientRun second = McClientDriver.launchOffline("R-CANONICAL-2", username, secondUuid)) {
                 assertTrue(second.awaitJoin(90),
                         () -> failMsg("second canonical collision login", "Server was successfully joined", second));
-                assertTrue(second.awaitServerLog("auth precheck routing " + username, 30),
-                        () -> failMsgServer("auth precheck routing " + username, second));
+                assertTrue(second.awaitServerLog("Precheck routing " + username, 30),
+                        () -> failMsgServer("Precheck routing " + username, second));
             }
         } finally {
             server.rcon("/auth remove " + canonicalUuid);

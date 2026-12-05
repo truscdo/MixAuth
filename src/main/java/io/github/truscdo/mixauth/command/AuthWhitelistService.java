@@ -11,7 +11,7 @@ import io.github.truscdo.mixauth.offline.UsernameFilter;
 import io.github.truscdo.mixauth.validation.MojangClient.ProfileLookupResult;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.server.MinecraftServer;
-import org.slf4j.Logger;
+import io.github.truscdo.mixauth.AuthLogger;
 
 import java.util.Comparator;
 import java.util.List;
@@ -35,7 +35,7 @@ import java.util.function.Function;
  * {@code enforce-whitelist} 与白名单开关决定）。
  */
 public final class AuthWhitelistService {
-    private static final Logger LOGGER = LogUtil.getLogger();
+    private static final AuthLogger LOGGER = LogUtil.getLogger(AuthWhitelistService.class);
 
     private static final Comparator<WhitelistEntry> ENTRY_ORDER = Comparator
             .comparing((WhitelistEntry entry) -> entry.name() == null
