@@ -53,6 +53,7 @@ def modernMinecraftVersions = ['26.1.2', '26.2', '26.3'].contains(project.minecr
 def modernProfileAndPermissionVersions = ['1.21.11', '26.1.2', '26.2', '26.3']
         .contains(project.minecraft_version)
 def mergedEntityInteractVersions = ['26.2', '26.3'].contains(project.minecraft_version)
+def renamedLocalConfigVersions = ['26.3'].contains(project.minecraft_version)
 
 // 承载解包后的 testframework 的源集（见 neoForge.mods 块注释）
 sourceSets {
@@ -87,6 +88,15 @@ if (project.minecraft_version == '1.21.1') {
         sourceSets.main.java.srcDir 'src/neo-26.2/java'
         sourceSets.main.java.exclude { element ->
             element.name == 'EntityInteractCompat.java'
+                    && element.file.absolutePath.replace('\\', '/').contains('/src/main/java/')
+        }
+    }
+    if (renamedLocalConfigVersions) {
+        // 26.3（FML loader 12.0.8+）起 ModConfig.Type.COMMON 改名为 LOCAL：
+        // 叠加版本适配源集承载 ModConfigCompat 覆盖实现，并排除主目录基础版（避免重复类）。
+        sourceSets.main.java.srcDir 'src/neo-26.3/java'
+        sourceSets.main.java.exclude { element ->
+            element.name == 'ModConfigCompat.java'
                     && element.file.absolutePath.replace('\\', '/').contains('/src/main/java/')
         }
     }

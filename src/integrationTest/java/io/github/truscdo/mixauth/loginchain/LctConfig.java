@@ -8,7 +8,7 @@
 // JDK 解析：当前测试 JVM java.home 优先，其次 JAVA_HOME（matrix-it.bat 已按版本设置），
 // 最后 PATH。
 //
-// 版本目录覆盖 version-matrix.txt 中的版本；26.3 的 NeoForge 构建当前为 Beta。
+// 版本目录读取自根目录 version-matrix.txt。
 // 26.1 起无需 Parchment（官方参数名可用），parchment 字段传占位符 "-"，
 // build.gradle 的 26.1/26.2/26.3 分支不读取；此处仅用于 IDE 直跑测试时的目录回退。
 // ============================================================================

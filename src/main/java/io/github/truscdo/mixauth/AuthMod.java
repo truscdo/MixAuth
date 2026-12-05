@@ -2,11 +2,11 @@ package io.github.truscdo.mixauth;
 
 import io.github.truscdo.mixauth.cache.AuthStore;
 import io.github.truscdo.mixauth.command.AuthCommandRegistry;
+import io.github.truscdo.mixauth.compat.ModConfigCompat;
 import io.github.truscdo.mixauth.db.DatabaseSupport;
 import io.github.truscdo.mixauth.offline.OfflineAuthSessionService;
 import net.neoforged.fml.ModContainer;
 import net.neoforged.fml.common.Mod;
-import net.neoforged.fml.config.ModConfig;
 import net.neoforged.neoforge.common.NeoForge;
 import net.minecraft.server.MinecraftServer;
 import net.neoforged.neoforge.event.server.ServerAboutToStartEvent;
@@ -20,7 +20,7 @@ public final class AuthMod {
     private static final Logger LOGGER = LogUtil.getLogger();
 
     public AuthMod(ModContainer modContainer) {
-        modContainer.registerConfig(ModConfig.Type.COMMON, AuthServerConfig.SPEC, "mixauth-server.toml");
+        modContainer.registerConfig(ModConfigCompat.localConfigType(), AuthServerConfig.SPEC, "mixauth-server.toml");
 
         LOGGER.info("Loaded mod {}", MODID);
 

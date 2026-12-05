@@ -17,12 +17,12 @@ Cada JAR é direcionado à sua versão específica do Minecraft.
 | Minecraft | NeoForge | Java |
 | --- | --- | --- |
 | `1.21.1` | `21.1.1+` | `21+` |
-| `1.21.5` | `21.5.98+` | `21+` |
-| `1.21.8` | `21.8.54+` | `21+` |
-| `1.21.11` | `21.11.45+` | `21+` |
+| `1.21.5` | `21.5.74+` | `21+` |
+| `1.21.8` | `21.8.9+` | `21+` |
+| `1.21.11` | `21.11.42+` | `21+` |
 | `26.1.2` | `26.1.2.71+` | `25+` |
 | `26.2` | `26.2.0.57+` | `25+` |
-| `26.3` | `26.3.0.6-beta+` | `25+` |
+| `26.3` | `26.3.0.76+` | `25+` |
 
 ## Recursos
 
@@ -82,7 +82,7 @@ O MixAuth oferece um comando independente de gerenciamento da whitelist para adm
 ### Arquivo de Configuração
 
 - O arquivo de configuração está localizado em `config/mixauth-server.toml`.
-- O NeoForge carrega esse arquivo a partir do diretório global `config/` usando suas regras de configuração `COMMON`.
+- O NeoForge carrega esse arquivo a partir do diretório global `config/` usando suas regras de configuração `COMMON` (`LOCAL` na 26.3+).
 - Recomendamos reiniciar o servidor após alterar a configuração para garantir que todos os ajustes de autenticação atualizados entrem em vigor.
 
 ### Configuração Padrão

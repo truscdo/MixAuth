@@ -28,7 +28,7 @@ REM 运行指定测试类
 gradlew.bat test --tests "*MojangProfileParserTest"
 
 REM 跨版本运行（-Pminecraft_version 与 -Pneo_version 须同时传）
-gradlew.bat test -Pminecraft_version=1.21.11 -Pneo_version=21.11.45
+gradlew.bat test -Pminecraft_version=1.21.11 -Pneo_version=21.11.42
 ```
 
 ### GameTest（层②）
